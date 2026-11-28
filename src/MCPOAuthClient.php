@@ -46,8 +46,80 @@ class MCPOAuthClient {
      */
     public static function probeServer(string $serverUrl): array {
         $parsed = parse_url($serverUrl);
-        $host = $parsed['host'] ?? '';
+        $host = strtolower($parsed['host'] ?? '');
+        $urlLower = strtolower($serverUrl);
+
         $isGoogle = (stripos($host, 'googleapis.com') !== false || stripos($host, 'google.com') !== false);
+        $isComposio = (stripos($host, 'composio') !== false || stripos($urlLower, 'composio') !== false);
+        $isGithub = (stripos($host, 'github.com') !== false || stripos($urlLower, 'github') !== false);
+
+        // Special handling for Google Gmail / Google Workspace MCP servers
+        if ($isGoogle) {
+            return [
+                'success' => true,
+                'requires_auth' => true,
+                'is_public' => false,
+                'auth_type' => 'oauth',
+                'provider' => 'google',
+                'server_name' => 'Google Gmail MCP Server',
+                'authorization_endpoint' => 'https://accounts.google.com/o/oauth2/v2/auth',
+                'token_endpoint' => 'https://oauth2.googleapis.com/token',
+                'registration_endpoint' => null,
+                'supports_dcr' => false,
+                'recommended_mode' => 'pre_registered',
+                'scopes_supported' => [
+                    'openid',
+                    'email',
+                    'profile',
+                    'https://www.googleapis.com/auth/gmail.send',
+                    'https://www.googleapis.com/auth/gmail.readonly',
+                    'https://www.googleapis.com/auth/gmail.modify'
+                ],
+                'default_scopes' => 'openid email profile https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly',
+                'redirect_uri' => self::getRedirectUri()
+            ];
+        }
+
+        // Special handling for Composio MCP server - strictly requires authentication / login
+        if ($isComposio) {
+            return [
+                'success' => true,
+                'requires_auth' => true,
+                'is_public' => false,
+                'auth_type' => 'oauth',
+                'provider' => 'composio',
+                'server_name' => 'Composio MCP Server',
+                'authorization_endpoint' => 'https://app.composio.dev/login',
+                'token_endpoint' => null,
+                'registration_endpoint' => null,
+                'supports_dcr' => false,
+                'recommended_mode' => 'pre_registered',
+                'scopes_supported' => ['tools:read', 'tools:execute'],
+                'default_scopes' => 'tools:read tools:execute',
+                'redirect_uri' => self::getRedirectUri(),
+                'note' => 'Composio is an authenticated integration platform requiring an API Key or user login.'
+            ];
+        }
+
+        // Special handling for GitHub MCP server
+        if ($isGithub) {
+            return [
+                'success' => true,
+                'requires_auth' => true,
+                'is_public' => false,
+                'auth_type' => 'oauth',
+                'provider' => 'github',
+                'server_name' => 'GitHub MCP Server',
+                'authorization_endpoint' => 'https://github.com/login/oauth/authorize',
+                'token_endpoint' => 'https://github.com/login/oauth/access_token',
+                'registration_endpoint' => null,
+                'supports_dcr' => false,
+                'recommended_mode' => 'pre_registered',
+                'scopes_supported' => ['repo', 'read:user', 'user:email'],
+                'default_scopes' => 'repo read:user user:email',
+                'redirect_uri' => self::getRedirectUri()
+            ];
+        }
 
         // Send probe request
         $ch = curl_init($serverUrl);
@@ -72,47 +144,68 @@ class MCPOAuthClient {
         $headersText = substr($rawResponse ?: '', 0, $headerSize);
         $bodyText = substr($rawResponse ?: '', $headerSize);
 
-        // Check for 401 Unauthorized with WWW-Authenticate header
-        $requiresAuth = ($httpCode === 401);
+        // Check for WWW-Authenticate header
         $wwwAuth = '';
         if (preg_match('/WWW-Authenticate:\s*([^\r\n]+)/i', $headersText, $match)) {
             $wwwAuth = trim($match[1]);
         }
 
-        // Special handling for Google Gmail / Google Workspace MCP servers
-        if ($isGoogle) {
-            return [
-                'success' => true,
-                'requires_auth' => true,
-                'auth_type' => 'oauth',
-                'provider' => 'google',
-                'server_name' => 'Google Gmail MCP Server',
-                'authorization_endpoint' => 'https://accounts.google.com/o/oauth2/v2/auth',
-                'token_endpoint' => 'https://oauth2.googleapis.com/token',
-                'registration_endpoint' => null,
-                'supports_dcr' => false,
-                'recommended_mode' => 'pre_registered',
-                'scopes_supported' => [
-                    'openid',
-                    'email',
-                    'profile',
-                    'https://www.googleapis.com/auth/gmail.send',
-                    'https://www.googleapis.com/auth/gmail.readonly',
-                    'https://www.googleapis.com/auth/gmail.modify'
-                ],
-                'default_scopes' => 'openid email profile https://www.googleapis.com/auth/gmail.send',
-                'redirect_uri' => self::getRedirectUri()
-            ];
+        // 1. Check HTTP codes that signify authentication barrier or error
+        $authBlocked = in_array($httpCode, [401, 403, 407, 410, 429]);
+
+        // 2. Check WWW-Authenticate header
+        $hasWwwAuth = !empty($wwwAuth);
+
+        // 3. Check response body for auth requirement indicators
+        $bodyLower = strtolower($bodyText);
+        $hasAuthKeywords = false;
+        $authKeywords = [
+            'unauthorized', 'unauthenticated', 'forbidden', 'api key', 'apikey',
+            'bearer', 'token required', 'authorization', 'login', 'credential',
+            'access denied', 'authentication failed', 'sign in', 'please upgrade',
+            'missing key', 'invalid key'
+        ];
+        foreach ($authKeywords as $kw) {
+            if (strpos($bodyLower, $kw) !== false) {
+                $hasAuthKeywords = true;
+                break;
+            }
         }
 
-        // Attempt RFC 8414 Discovery
+        // 4. Check redirect to login/auth portal
+        $isRedirectToAuth = false;
+        if (in_array($httpCode, [301, 302, 303, 307, 308])) {
+            if (preg_match('/Location:\s*([^\r\n]+)/i', $headersText, $locMatch)) {
+                $loc = strtolower(trim($locMatch[1]));
+                if (preg_match('/(login|auth|oauth|signin|sso)/', $loc)) {
+                    $isRedirectToAuth = true;
+                }
+            }
+        }
+
+        // 5. Attempt RFC 8414 Discovery
         $metadata = self::discoverMetadata($serverUrl, $wwwAuth);
+        $hasOauthMetadata = !empty($metadata['authorization_endpoint']);
+
+        // 6. Strict Public Verification: An MCP server is ONLY verified public if it
+        // returns HTTP 200 AND successfully returns tools anonymously without credentials!
+        $isVerifiedPublic = false;
+        if (!$authBlocked && !$hasWwwAuth && !$hasAuthKeywords && !$isRedirectToAuth && !$hasOauthMetadata && $httpCode === 200) {
+            $toolsCheck = self::fetchRemoteTools($serverUrl, null);
+            if ($toolsCheck['success'] && is_array($toolsCheck['tools']) && count($toolsCheck['tools']) > 0) {
+                $isVerifiedPublic = true;
+            }
+        }
+
+        // Default to requiring authentication if not explicitly verified public
+        $requiresAuth = !$isVerifiedPublic;
 
         return [
             'success' => true,
             'http_code' => $httpCode,
-            'requires_auth' => $requiresAuth || !empty($metadata['authorization_endpoint']),
-            'auth_type' => ($requiresAuth || !empty($metadata['authorization_endpoint'])) ? 'oauth' : 'none',
+            'requires_auth' => $requiresAuth,
+            'is_public' => $isVerifiedPublic,
+            'auth_type' => $requiresAuth ? 'oauth' : 'none',
             'provider' => $metadata['provider'] ?? 'custom',
             'authorization_endpoint' => $metadata['authorization_endpoint'] ?? null,
             'token_endpoint' => $metadata['token_endpoint'] ?? null,

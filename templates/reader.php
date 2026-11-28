@@ -493,14 +493,14 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
                 <div id="mcp-custom-client-fields" style="display: none; margin-top: 12px;">
                   <div class="mcp-form-grid" style="grid-template-columns: 1fr 1fr; gap: 10px;">
                     <div class="mcp-form-group">
-                      <label for="mcp-client-id">OAuth Client ID</label>
-                      <input type="text" id="mcp-client-id" placeholder="e.g. 12345...apps.googleusercontent.com" class="mcp-input">
-                      <span class="mcp-field-hint">Leave blank to use platform defaults if configured.</span>
+                      <label for="mcp-client-id">OAuth Client ID <span class="mcp-optional">(optional for API keys)</span></label>
+                      <input type="text" id="mcp-client-id" placeholder="e.g. Client ID or leave blank" class="mcp-input">
+                      <span class="mcp-field-hint">Leave blank if using an API Key or platform defaults.</span>
                     </div>
                     <div class="mcp-form-group">
-                      <label for="mcp-client-secret">OAuth Client Secret</label>
-                      <input type="password" id="mcp-client-secret" placeholder="Client secret (stored with AES-256-GCM)" class="mcp-input" autocomplete="new-password">
-                      <span class="mcp-field-hint">Encrypted symmetrically before saving.</span>
+                      <label for="mcp-client-secret">OAuth Client Secret / API Key</label>
+                      <input type="password" id="mcp-client-secret" placeholder="Client secret or API key (e.g. comp_... for Composio)" class="mcp-input" autocomplete="new-password">
+                      <span class="mcp-field-hint">Symmetrically encrypted with AES-256-GCM.</span>
                     </div>
                   </div>
                 </div>

@@ -103,6 +103,23 @@ class MCPConnectorService {
             }
         }
 
+        // If probe found Composio service, enforce authentication
+        if (($probe['provider'] ?? '') === 'composio' || stripos($serverUrl, 'composio') !== false) {
+            $authType = 'oauth';
+            $oauthMode = 'pre_registered';
+            if (empty($userClientId) && !empty($userClientSecret)) {
+                $userClientId = 'composio-client';
+            }
+        }
+
+        // Strictly disallow saving protected/non-public servers as 'none'
+        if ($authType === 'none' && !empty($probe['requires_auth'])) {
+            return [
+                'success' => false,
+                'error' => "The server '{$name}' is not a public MCP server and requires authentication. Please select 'Sign in now (OAuth 2.1)'."
+            ];
+        }
+
         $clientId = $userClientId;
         $clientSecret = $userClientSecret;
 
@@ -129,7 +146,7 @@ class MCPConnectorService {
                 $clientId = Config::get('GOOGLE_CLIENT_ID', '');
                 $clientSecret = Config::get('GOOGLE_CLIENT_SECRET', '');
             }
-            if (empty($clientId)) {
+            if (empty($clientId) && ($probe['provider'] ?? '') !== 'composio') {
                 return [
                     'success' => false,
                     'error' => 'OAuth Client ID is required for pre-registered OAuth. Please provide your Client ID or configure GOOGLE_CLIENT_ID in .env.'
@@ -176,6 +193,31 @@ class MCPConnectorService {
                     'status' => $status,
                     'tools_count' => count($toolRes['tools'] ?? []),
                     'message' => 'Connected without sign-in successfully.'
+                ];
+            }
+
+            // Direct API Key / Token credential connection (e.g. Composio API Key or Custom Bearer Token)
+            $directToken = !empty($clientSecret) ? $clientSecret : (!empty($clientId) && ($probe['provider'] ?? '') === 'composio' ? $clientId : null);
+            if (!empty($directToken) && (empty($probe['authorization_endpoint']) || ($probe['provider'] ?? '') === 'composio')) {
+                $toolRes = MCPOAuthClient::fetchRemoteTools($serverUrl, $directToken);
+                $status = $toolRes['success'] ? 'connected' : 'pending_auth';
+                $cachedTools = $toolRes['success'] ? json_encode($toolRes['tools'], JSON_UNESCAPED_UNICODE) : null;
+                $lastConnected = $toolRes['success'] ? date('Y-m-d H:i:s') : null;
+
+                $tokEnc = SecurityService::encrypt($directToken);
+                $pdo->prepare("INSERT INTO mcp_oauth_tokens (connector_id, user_id, access_token_enc, scopes) VALUES (?, ?, ?, ?)")
+                    ->execute([$connectorId, $userId, $tokEnc, $scopes]);
+
+                $pdo->prepare("UPDATE mcp_connectors SET status = ?, cached_tools = ?, last_connected_at = ? WHERE id = ?")
+                    ->execute([$status, $cachedTools, $lastConnected, $connectorId]);
+
+                return [
+                    'success' => true,
+                    'connector_id' => $connectorId,
+                    'requires_auth' => false,
+                    'status' => $status,
+                    'tools_count' => count($toolRes['tools'] ?? []),
+                    'message' => $toolRes['success'] ? 'Authenticated and connected successfully!' : 'Connector saved with credentials.'
                 ];
             }
 

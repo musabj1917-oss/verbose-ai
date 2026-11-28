@@ -353,7 +353,17 @@ document.addEventListener('DOMContentLoaded', () => {
             mcpScopes.value = 'openid email profile https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly';
           }
           showConnectorFeedback('✓ Detected Google Gmail MCP Server. Pre-registered OAuth configured with Gmail scopes.', true);
-        } else if (probe.auth_required) {
+        } else if (probe.provider === 'composio' || probe.is_composio || url.toLowerCase().includes('composio')) {
+          if (mcpUrlProbeBadge) {
+            mcpUrlProbeBadge.className = 'mcp-probe-status oauth';
+            mcpUrlProbeBadge.textContent = 'COMPOSIO (AUTH REQUIRED)';
+          }
+          const oauthRadio = document.querySelector('input[name="mcp_auth_type"][value="oauth"]');
+          if (oauthRadio) { oauthRadio.checked = true; syncAuthModeUI(); }
+          const preregRadio = document.querySelector('input[name="mcp_oauth_mode"][value="pre_registered"]');
+          if (preregRadio) { preregRadio.checked = true; syncOAuthModeUI(); }
+          showConnectorFeedback('✓ Composio MCP Server detected. Composio is not public and requires authentication (OAuth / API Key).', true);
+        } else if (probe.requires_auth || probe.auth_required) {
           const oauthRadio = document.querySelector('input[name="mcp_auth_type"][value="oauth"]');
           if (oauthRadio) { oauthRadio.checked = true; syncAuthModeUI(); }
 
@@ -370,18 +380,27 @@ document.addEventListener('DOMContentLoaded', () => {
             if (preregRadio) { preregRadio.checked = true; syncOAuthModeUI(); }
             if (mcpUrlProbeBadge) {
               mcpUrlProbeBadge.className = 'mcp-probe-status oauth';
-              mcpUrlProbeBadge.textContent = 'OAUTH 2.1 (CUSTOM)';
+              mcpUrlProbeBadge.textContent = 'AUTH REQUIRED';
             }
-            showConnectorFeedback('✓ Protected MCP Server detected. Enter your OAuth Client ID & Secret.', true);
+            showConnectorFeedback('✓ Protected MCP Server detected. Authentication required.', true);
           }
-        } else {
+        } else if (probe.is_public) {
           const noneRadio = document.querySelector('input[name="mcp_auth_type"][value="none"]');
           if (noneRadio) { noneRadio.checked = true; syncAuthModeUI(); }
           if (mcpUrlProbeBadge) {
             mcpUrlProbeBadge.className = 'mcp-probe-status public';
-            mcpUrlProbeBadge.textContent = 'PUBLIC (NO AUTH)';
+            mcpUrlProbeBadge.textContent = 'PUBLIC (VERIFIED)';
           }
-          showConnectorFeedback('✓ Open / Public MCP Server (No OAuth required).', true);
+          showConnectorFeedback('✓ Verified Public MCP Server (No authentication required).', true);
+        } else {
+          // Default to requiring auth for security
+          const oauthRadio = document.querySelector('input[name="mcp_auth_type"][value="oauth"]');
+          if (oauthRadio) { oauthRadio.checked = true; syncAuthModeUI(); }
+          if (mcpUrlProbeBadge) {
+            mcpUrlProbeBadge.className = 'mcp-probe-status oauth';
+            mcpUrlProbeBadge.textContent = 'AUTH REQUIRED';
+          }
+          showConnectorFeedback('✓ Authentication required for this MCP server.', true);
         }
       } catch (err) {
         if (mcpUrlProbeBadge) {
@@ -614,8 +633,10 @@ document.addEventListener('DOMContentLoaded', () => {
           } else {
             authBadge = `<span class="mcp-tag" style="background: rgba(251, 188, 5, 0.15); color: #fbbc05; border: 1px solid rgba(251, 188, 5, 0.3);">OAuth Pending</span>`;
           }
+        } else if (c.auth_type === 'none' && c.status === 'connected') {
+          authBadge = `<span class="mcp-tag" style="background: rgba(0, 255, 136, 0.15); color: #00ff88; border: 1px solid rgba(0, 255, 136, 0.3);">Public (Verified)</span>`;
         } else {
-          authBadge = `<span class="mcp-tag" style="background: rgba(0, 255, 136, 0.15); color: #00ff88; border: 1px solid rgba(0, 255, 136, 0.3);">Public / No Auth</span>`;
+          authBadge = `<span class="mcp-tag" style="background: rgba(251, 188, 5, 0.15); color: #fbbc05; border: 1px solid rgba(251, 188, 5, 0.3);">Auth Required</span>`;
         }
 
         let oauthActionBtn = '';
