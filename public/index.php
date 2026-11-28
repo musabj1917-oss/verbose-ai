@@ -39,6 +39,89 @@ if ($uri === '/api' || $uri === '/api.php') {
 
 require_once __DIR__ . '/../src/AuthService.php';
 
+// =========================================================================
+// MCP OAuth 2.1 & Custom Connector API Routes
+// =========================================================================
+if (strpos($uri, '/api/mcp/') === 0) {
+    header('Content-Type: application/json; charset=utf-8');
+    require_once __DIR__ . '/../src/MCPConnectorService.php';
+    $currentUser = AuthService::getCurrentUserProfile();
+    $userId = $currentUser['id'] ?? null;
+    $method = $_SERVER['REQUEST_METHOD'];
+
+    // 1. Probe Remote Server Endpoint
+    if ($uri === '/api/mcp/connectors/probe' && $method === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $url = trim($input['server_url'] ?? '');
+        if (empty($url)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'server_url is required']);
+            exit;
+        }
+        $probe = MCPOAuthClient::probeServer($url);
+        echo json_encode($probe);
+        exit;
+    }
+
+    // 2. List or Create Connectors
+    if ($uri === '/api/mcp/connectors') {
+        if ($method === 'GET') {
+            $connectors = MCPConnectorService::listConnectors($userId);
+            echo json_encode(['success' => true, 'connectors' => $connectors]);
+            exit;
+        }
+        if ($method === 'POST') {
+            $input = json_decode(file_get_contents('php://input'), true) ?: [];
+            $res = MCPConnectorService::createConnector($input, $userId);
+            if (!empty($res['success'])) {
+                http_response_code(201);
+            } else {
+                http_response_code(400);
+            }
+            echo json_encode($res);
+            exit;
+        }
+    }
+
+    // 3. MCP OAuth 2.1 Callback
+    if ($uri === '/api/mcp/oauth/callback' && $method === 'GET') {
+        $code = $_GET['code'] ?? '';
+        $state = $_GET['state'] ?? '';
+        if (empty($code) || empty($state)) {
+            header('Location: /?open=connectors&connector_auth=error&msg=' . urlencode('Missing authorization code or state'));
+            exit;
+        }
+        $res = MCPConnectorService::handleOAuthCallback($code, $state);
+        if ($res['success']) {
+            header('Location: /?open=connectors&connector_auth=success&connector_id=' . $res['connector_id']);
+            exit;
+        } else {
+            header('Location: /?open=connectors&connector_auth=error&msg=' . urlencode($res['error'] ?? 'OAuth authorization failed'));
+            exit;
+        }
+    }
+
+    // 4. Disconnect Connector (/api/mcp/connectors/:id/disconnect)
+    if (preg_match('#^/api/mcp/connectors/(\d+)/disconnect$#', $uri, $matches) && $method === 'POST') {
+        $connectorId = intval($matches[1]);
+        $res = MCPConnectorService::disconnectConnector($connectorId);
+        echo json_encode($res);
+        exit;
+    }
+
+    // 5. Delete Connector (/api/mcp/connectors/:id)
+    if (preg_match('#^/api/mcp/connectors/(\d+)$#', $uri, $matches) && $method === 'DELETE') {
+        $connectorId = intval($matches[1]);
+        $res = MCPConnectorService::deleteConnector($connectorId);
+        echo json_encode($res);
+        exit;
+    }
+
+    http_response_code(404);
+    echo json_encode(['success' => false, 'error' => 'MCP route not found']);
+    exit;
+}
+
 // MCP Server endpoints (Streamable HTTP / JSON-RPC 2.0)
 if ($uri === '/mcp' || $uri === '/mcp.php' || $uri === '/api/mcp') {
     require __DIR__ . '/mcp.php';

@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../src/AuthService.php';
+require_once __DIR__ . '/../src/MCPOAuthClient.php';
+$mcpRedirectUri = MCPOAuthClient::getRedirectUri();
 $auth = AuthService::getCurrentUser();
 $userProfile = AuthService::getCurrentUserProfile() ?: [];
 $isGuest = empty($auth);
@@ -51,31 +53,36 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
 
     <div class="sidebar-bottom">
       <?php if ($isGuest): ?>
-        <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-          <div style="display: flex; align-items: center; gap: 8px; overflow: hidden;">
-            <div class="user-avatar" style="background: rgba(255,255,255,0.06); color: var(--text-muted); font-size: 0.75rem;">G</div>
-            <span style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted);">Guest Reader</span>
+        <div id="btn-sidebar-profile" class="sidebar-profile-card" role="button" tabindex="0" title="Connectors & Settings">
+          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+            <div style="display: flex; align-items: center; gap: 8px; overflow: hidden;">
+              <div class="user-avatar" style="background: rgba(255,255,255,0.06); color: var(--text-muted); font-size: 0.75rem;">G</div>
+              <div style="display: flex; flex-direction: column; overflow: hidden;">
+                <span style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted);">Guest Reader</span>
+                <span class="profile-connectors-hint">Connectors &bull; Settings</span>
+              </div>
+            </div>
+            <a href="/login" class="btn-guest-login" style="color: #60a5fa; font-size: 0.72rem; text-decoration: none; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; background: rgba(96,165,250,0.1); border-radius: 4px; border: 1px solid rgba(96,165,250,0.25);" onclick="event.stopPropagation();">
+              <span>Sign In</span> &rarr;
+            </a>
           </div>
-          <a href="/login" class="btn-guest-login" style="color: #60a5fa; font-size: 0.72rem; text-decoration: none; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; background: rgba(96,165,250,0.1); border-radius: 4px; border: 1px solid rgba(96,165,250,0.25);">
-            <span>Sign In</span> &rarr;
-          </a>
         </div>
       <?php else: ?>
-        <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-          <div style="display: flex; align-items: center; gap: 8px; overflow: hidden;">
-            <?php if (!empty($avatarUrl)): ?>
-              <img src="<?= htmlspecialchars($avatarUrl) ?>" alt="Avatar" class="user-avatar" style="object-fit: cover; border-radius: 50%; width: 24px; height: 24px; border: 1px solid var(--border-medium); flex-shrink: 0;">
-            <?php else: ?>
-              <div class="user-avatar"><?= strtoupper(substr($displayName, 0, 1)) ?></div>
-            <?php endif; ?>
-            <div style="display: flex; flex-direction: column; overflow: hidden;">
-              <span style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><?= $displayName ?></span>
-              <?php if ($isUnlimited): ?>
-                <span style="font-family: var(--font-mono); font-size: 0.6rem; color: #ffd166; font-weight: 600;">&infin; Unlimited Plan</span>
+        <div id="btn-sidebar-profile" class="sidebar-profile-card" role="button" tabindex="0" title="Connectors & Settings">
+          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+            <div style="display: flex; align-items: center; gap: 8px; overflow: hidden;">
+              <?php if (!empty($avatarUrl)): ?>
+                <img src="<?= htmlspecialchars($avatarUrl) ?>" alt="Avatar" class="user-avatar" style="object-fit: cover; border-radius: 50%; width: 24px; height: 24px; border: 1px solid var(--border-medium); flex-shrink: 0;">
+              <?php else: ?>
+                <div class="user-avatar"><?= strtoupper(substr($displayName, 0, 1)) ?></div>
               <?php endif; ?>
+              <div style="display: flex; flex-direction: column; overflow: hidden;">
+                <span style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><?= $displayName ?></span>
+                <span class="profile-connectors-hint">Connectors &bull; Settings</span>
+              </div>
             </div>
+            <a href="/logout" style="color: var(--text-dim); font-size: 0.72rem; text-decoration: none; transition: color 0.15s ease; flex-shrink: 0;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='var(--text-dim)'" onclick="event.stopPropagation();">Sign Out</a>
           </div>
-          <a href="/logout" style="color: var(--text-dim); font-size: 0.72rem; text-decoration: none; transition: color 0.15s ease; flex-shrink: 0;" onmouseover="this.style.color='#fff'" onmouseout="this.style.color='var(--text-dim)'">Sign Out</a>
         </div>
       <?php endif; ?>
     </div>
@@ -130,7 +137,7 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
           </div>
         <?php endif; ?>
 
-        <button id="btn-open-settings" class="btn-settings-nav" title="Settings">
+        <button id="btn-open-settings" class="btn-settings-nav" title="Settings & Connectors">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -148,28 +155,28 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
             <img src="/img/logo.svg" class="greeting-logo" alt="Verbose AI">
           </div>
           <h1 id="greeting-heading" class="greeting-time-title"><?= $isGuest ? 'Verbose AI Studio' : 'Welcome back, ' . htmlspecialchars($displayName) ?></h1>
-          <p class="greeting-subtitle">Zero-hallucination literary intelligence across 3 AI clusters.<br>Every answer grounded exclusively in verified book text.</p>
+          <p class="greeting-subtitle">High-velocity AI intelligence across 3 model clusters.<br>Grounded in books, empowered with live web search &amp; MCP connectors.</p>
 
           <div class="starter-prompts-grid">
-            <button type="button" class="starter-prompt-card" data-prompt="Analyze the core thesis and rhetorical style across the library.">
+            <button type="button" class="starter-prompt-card" data-prompt="Analyze the core thesis and central themes across the literature.">
               <span class="starter-prompt-icon">📜</span>
               <span class="starter-prompt-title">Analyze Core Themes</span>
-              <span class="starter-prompt-sub">Synthesize central arguments with citations</span>
+              <span class="starter-prompt-sub">Synthesize central arguments with book depth</span>
+            </button>
+            <button type="button" class="starter-prompt-card" data-prompt="Search the web for the latest updates on James Webb Space Telescope discoveries and summarize the key findings.">
+              <span class="starter-prompt-icon">🌐</span>
+              <span class="starter-prompt-title">Web Search & News</span>
+              <span class="starter-prompt-sub">Live search across current web sources</span>
+            </button>
+            <button type="button" class="starter-prompt-card" data-prompt="Draft a professional email to our research team summarizing this week's progress and next milestones.">
+              <span class="starter-prompt-icon">✉️</span>
+              <span class="starter-prompt-title">Draft Formatted Email</span>
+              <span class="starter-prompt-sub">Structured email generation with MCP tools</span>
             </button>
             <button type="button" class="starter-prompt-card" data-prompt="Scan this page photo for key quotes, OCR transcription, and contextual critique.">
               <span class="starter-prompt-icon">📸</span>
               <span class="starter-prompt-title">Analyze Book Photo</span>
               <span class="starter-prompt-sub">OCR text recognition & passage analysis</span>
-            </button>
-            <button type="button" class="starter-prompt-card" data-prompt="Conduct deep Socratic cross-examination on philosophical implications.">
-              <span class="starter-prompt-icon">⚡</span>
-              <span class="starter-prompt-title">Verbose Pro Reasoning</span>
-              <span class="starter-prompt-sub">Multi-step deep thinking inference</span>
-            </button>
-            <button type="button" class="starter-prompt-card" data-prompt="Extract the top 5 pivotal citations with chapter and section references.">
-              <span class="starter-prompt-icon">🔍</span>
-              <span class="starter-prompt-title">Extract Key Citations</span>
-              <span class="starter-prompt-sub">Pinpoint exact grounded text passages</span>
             </button>
           </div>
 
@@ -178,7 +185,7 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
               <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
             </svg>
-            <span>Ask anything, attach a book for context, or scan a book photo</span>
+            <span>Ask anything, attach a book for context, search the web, or use MCP tools</span>
           </div>
         </div>
         <div id="messages-container" style="display: flex; flex-direction: column; gap: 28px; width: 100%;"></div>
@@ -246,42 +253,323 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
     </div>
   </main>
 
-  <!-- Settings Modal -->
+  <!-- Unified Settings & Connectors Modal -->
   <div id="settings-modal" class="modal-backdrop">
-    <div class="modal-dialog liquid-glass">
+    <div class="modal-dialog modal-dialog-lg liquid-glass">
       <div class="modal-dialog-header">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <img src="/img/logo.svg" style="width: 20px; height: 20px;" alt="">
-          <h2 class="modal-title">Preferences</h2>
+          <img src="/img/logo.svg" style="width: 22px; height: 22px;" alt="">
+          <div>
+            <h2 class="modal-title" id="settings-modal-title">Settings</h2>
+          </div>
         </div>
         <button id="btn-close-settings" class="modal-close-btn">&times;</button>
       </div>
-      <div class="setting-row">
-        <div class="setting-label-row">
-          <span>Sound Effects</span>
-          <label class="toggle-switch">
-            <input type="checkbox" id="setting-sfx-toggle" checked>
-            <span class="toggle-slider"></span>
-          </label>
+
+      <!-- Settings Navigation Tabs -->
+      <div class="settings-tabs-nav">
+        <button type="button" class="settings-nav-btn active" data-tab="preferences" id="btn-tab-preferences">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>Preferences</span>
+        </button>
+        <button type="button" class="settings-nav-btn" data-tab="connectors" id="btn-tab-connectors">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+            <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+            <line x1="6" y1="6" x2="6.01" y2="6"></line>
+            <line x1="6" y1="18" x2="6.01" y2="18"></line>
+          </svg>
+          <span>Connectors</span>
+          <span id="settings-connectors-badge" class="mcp-nav-count-badge">0</span>
+        </button>
+        <button type="button" class="settings-nav-btn" data-tab="account" id="btn-tab-account">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+            <circle cx="12" cy="7" r="4"></circle>
+          </svg>
+          <span>Account</span>
+        </button>
+      </div>
+
+      <!-- Settings Pane 1: Preferences -->
+      <div id="settings-pane-preferences" class="settings-pane active">
+        <div class="setting-row">
+          <div class="setting-label-row">
+            <span>Sound Effects</span>
+            <label class="toggle-switch">
+              <input type="checkbox" id="setting-sfx-toggle" checked>
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p class="setting-desc">Retro terminal keyboard ticks, blips, and reply chimes.</p>
         </div>
-        <p class="setting-desc">Retro terminal keyboard ticks, blips, and reply chimes.</p>
-      </div>
-      <div class="setting-row">
-        <div class="setting-label-row">
-          <span>Audio Volume</span>
-          <span id="setting-volume-percent" style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted);">60%</span>
+        <div class="setting-row">
+          <div class="setting-label-row">
+            <span>Audio Volume</span>
+            <span id="setting-volume-percent" style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted);">60%</span>
+          </div>
+          <input type="range" id="setting-volume-slider" class="range-slider" min="0" max="100" value="60">
         </div>
-        <input type="range" id="setting-volume-slider" class="range-slider" min="0" max="100" value="60">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-subtle); padding-top: 12px;">
+          <button id="btn-test-sound" class="btn-test-sound">Test Sound</button>
+          <span style="font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-dim);">Web Audio API</span>
+        </div>
+        <div style="border-top: 1px solid var(--border-subtle); padding-top: 12px;">
+          <p style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim); line-height: 1.6;">
+            Verbose AI v2.0 &bull; Multi-Model AI Hub &bull; Model Context Protocol<br>
+            Autonomous tools, live web search, email generation &amp; custom MCP servers.
+          </p>
+        </div>
       </div>
-      <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-subtle); padding-top: 12px;">
-        <button id="btn-test-sound" class="btn-test-sound">Test Sound</button>
-        <span style="font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-dim);">Web Audio API</span>
+
+      <!-- Settings Pane 2: Connectors (MCP Servers & Tools) -->
+      <div id="settings-pane-connectors" class="settings-pane" style="display: none;">
+        <div class="connectors-intro">
+          <h3 class="connectors-intro-title">Connectors &bull; Model Context Protocol (MCP)</h3>
+          <p class="connectors-intro-desc">Connect external HTTP / SSE MCP servers or use built-in autonomous tools including live web search and email drafting.</p>
+        </div>
+
+        <!-- Google OAuth for MCP Server Login Section -->
+        <div class="mcp-oauth-card">
+          <div class="mcp-oauth-header">
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <div class="mcp-oauth-icon-wrap">
+                <svg width="20" height="20" viewBox="0 0 24 24">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+                </svg>
+              </div>
+              <div>
+                <h4 class="mcp-oauth-title">Use Google OAuth for MCP server login</h4>
+                <p class="mcp-oauth-sub">Authenticate MCP tools and email services with your verified Google account to write and send emails to yourself.</p>
+              </div>
+            </div>
+            <span class="mcp-oauth-status-badge active" id="mcp-oauth-status-badge">
+              <span class="pulse-dot green"></span>
+              <span>Google OAuth Active</span>
+            </span>
+          </div>
+
+          <div class="mcp-oauth-body">
+            <div class="mcp-oauth-row">
+              <div class="mcp-oauth-user-info">
+                <span class="mcp-oauth-label">Authenticated Google Account:</span>
+                <span class="mcp-oauth-value" id="mcp-oauth-email"><?= htmlspecialchars($userEmail ?: 'musabj1917@gmail.com') ?> (<?= htmlspecialchars($displayName ?: 'Musab Jemal') ?>)</span>
+              </div>
+              <a href="/auth/google?prompt=select_account" class="mcp-btn-secondary" style="font-size: 0.7rem; padding: 5px 10px; text-decoration: none;">
+                <span>Switch / Re-login Google</span>
+              </a>
+            </div>
+
+            <div class="mcp-oauth-config-grid">
+              <div class="mcp-oauth-field">
+                <label for="mcp-self-email">Default "Myself" Email Destination</label>
+                <div style="display: flex; gap: 8px;">
+                  <input type="email" id="mcp-self-email" class="mcp-input" value="<?= htmlspecialchars($userEmail ?: 'musabj1917@gmail.com') ?>" placeholder="your.email@gmail.com">
+                  <button type="button" id="btn-save-mcp-oauth-pref" class="mcp-btn-primary" style="padding: 6px 12px; white-space: nowrap;">Save</button>
+                </div>
+                <span class="mcp-field-hint">When you ask Verbose AI to "write an email to myself", it automatically targets this address.</span>
+              </div>
+              <div class="mcp-oauth-field">
+                <label>OAuth Token MCP Headers</label>
+                <div class="setting-label-row" style="background: rgba(0,0,0,0.25); padding: 8px 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.08);">
+                  <span style="font-size: 0.72rem; color: var(--text-main);">Pass Google Bearer Identity to MCP Servers</span>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="mcp-oauth-passthrough-toggle" checked>
+                    <span class="toggle-slider"></span>
+                  </label>
+                </div>
+                <span class="mcp-field-hint">Injects your authenticated OAuth identity into tool calls so MCP services recognize you.</span>
+              </div>
+            </div>
+            <div id="mcp-oauth-save-feedback" class="mcp-test-feedback success" style="display: none;"></div>
+          </div>
+        </div>
+
+        <!-- Claude-style MCP OAuth 2.1 Redirect URI Banner -->
+        <div class="mcp-redirect-banner">
+          <div class="mcp-redirect-info">
+            <div class="mcp-redirect-title-row">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <strong>OAuth 2.1 Redirect URI</strong>
+            </div>
+            <p class="mcp-redirect-desc">For remote MCP servers requiring OAuth (such as Google's Gmail MCP server), add this redirect URI to your Authorized Redirect URIs in your Google Cloud Console.</p>
+          </div>
+          <div class="mcp-copy-box">
+            <code id="mcp-redirect-uri-text"><?= htmlspecialchars($mcpRedirectUri) ?></code>
+            <button type="button" id="btn-copy-redirect-uri" class="btn-copy-uri" title="Copy Redirect URI">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span id="btn-copy-redirect-label">Copy URI</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="mcp-modal-actions-bar">
+          <button id="btn-add-mcp-connector" class="mcp-btn-primary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Add Custom Connector</span>
+          </button>
+          <div class="mcp-tabs">
+            <button type="button" class="mcp-tab-btn active" data-tab="servers">Connected Connectors (<span id="mcp-tab-servers-count">0</span>)</button>
+            <button type="button" class="mcp-tab-btn" data-tab="internal">Core Tools (<span id="mcp-tab-tools-count">12</span>)</button>
+          </div>
+        </div>
+
+        <!-- Add Custom Connector Modal / Drawer -->
+        <div id="mcp-connector-form-drawer" class="mcp-form-drawer" style="display: none;">
+          <h3 id="mcp-connector-form-title" class="mcp-form-heading">Add Custom Connector</h3>
+          <input type="hidden" id="mcp-connector-id" value="">
+          <div class="mcp-form-grid">
+            <div class="mcp-form-group full-width">
+              <label for="mcp-conn-name">Connector Name <span class="mcp-required">*</span></label>
+              <input type="text" id="mcp-conn-name" placeholder="e.g. Google Gmail MCP, GitHub MCP, Weather Service" class="mcp-input">
+            </div>
+
+            <div class="mcp-form-group full-width">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                <label for="mcp-conn-url" style="margin-bottom:0;">Remote MCP Server URL <span class="mcp-required">*</span></label>
+                <span id="mcp-url-probe-badge" class="mcp-probe-status" style="display:none;"></span>
+              </div>
+              <input type="url" id="mcp-conn-url" placeholder="https://gmailmcp.googleapis.com/mcp/v1 or https://my-server.com/mcp" class="mcp-input">
+              <span class="mcp-field-hint">Enter the base MCP endpoint. We'll automatically detect auth requirements.</span>
+            </div>
+
+            <!-- Authentication Mode (Sign in now vs No sign-in) -->
+            <div class="mcp-form-group full-width">
+              <label>Authentication Mode</label>
+              <div class="mcp-mode-selector">
+                <label class="mcp-mode-card active" id="mode-card-oauth">
+                  <input type="radio" name="mcp_auth_type" value="oauth" checked>
+                  <div class="mode-card-content">
+                    <div class="mode-title">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3H9z"/></svg>
+                      <span>Sign in now (OAuth 2.1)</span>
+                    </div>
+                    <p class="mode-desc">User authenticates via OAuth 2.1 with PKCE (S256). Ideal for Google, GitHub, or secure servers.</p>
+                  </div>
+                </label>
+                <label class="mcp-mode-card" id="mode-card-none">
+                  <input type="radio" name="mcp_auth_type" value="none">
+                  <div class="mode-card-content">
+                    <div class="mode-title">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+                      <span>No sign-in</span>
+                    </div>
+                    <p class="mode-desc">Direct connection without authentication for open/public MCP servers.</p>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- OAuth Configuration Details -->
+            <div id="mcp-oauth-details-section" class="mcp-form-group full-width">
+              <div class="mcp-oauth-subcard">
+                <label style="font-weight: 600; color: #fff; margin-bottom: 8px; display: block; font-family: var(--font-mono); font-size: 0.72rem;">OAuth Client Mode</label>
+                <div class="mcp-oauth-mode-selector">
+                  <label class="mcp-submode-btn active" id="submode-dcr">
+                    <input type="radio" name="mcp_oauth_mode" value="dcr" checked>
+                    <span>Register automatically (DCR)</span>
+                  </label>
+                  <label class="mcp-submode-btn" id="submode-prereg">
+                    <input type="radio" name="mcp_oauth_mode" value="pre_registered">
+                    <span>Use your own OAuth client</span>
+                  </label>
+                </div>
+
+                <div id="mcp-custom-client-fields" style="display: none; margin-top: 12px;">
+                  <div class="mcp-form-grid" style="grid-template-columns: 1fr 1fr; gap: 10px;">
+                    <div class="mcp-form-group">
+                      <label for="mcp-client-id">OAuth Client ID</label>
+                      <input type="text" id="mcp-client-id" placeholder="e.g. 12345...apps.googleusercontent.com" class="mcp-input">
+                      <span class="mcp-field-hint">Leave blank to use platform defaults if configured.</span>
+                    </div>
+                    <div class="mcp-form-group">
+                      <label for="mcp-client-secret">OAuth Client Secret</label>
+                      <input type="password" id="mcp-client-secret" placeholder="Client secret (stored with AES-256-GCM)" class="mcp-input" autocomplete="new-password">
+                      <span class="mcp-field-hint">Encrypted symmetrically before saving.</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mcp-form-group" style="margin-top: 12px;">
+                  <label for="mcp-scopes">Requested OAuth Scopes</label>
+                  <input type="text" id="mcp-scopes" class="mcp-input" placeholder="openid email profile https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly">
+                  <span class="mcp-field-hint">Space-delimited OAuth scopes required by this MCP server.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mcp-form-buttons">
+            <button type="button" id="btn-cancel-connector-form" class="mcp-btn-secondary">Cancel</button>
+            <button type="button" id="btn-probe-connector" class="mcp-btn-secondary">Probe Server</button>
+            <button type="button" id="btn-save-connector" class="mcp-btn-primary">
+              <span id="btn-save-connector-text">Connect Server</span>
+            </button>
+          </div>
+          <div id="mcp-connector-feedback" class="mcp-test-feedback" style="display: none;"></div>
+        </div>
+
+        <!-- Sub-tab 1: External Connectors View -->
+        <div id="mcp-tab-servers" class="mcp-tab-content active">
+          <div id="mcp-connectors-list" class="mcp-servers-list">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+
+        <!-- Sub-tab 2: Core Internal Tools View -->
+        <div id="mcp-tab-internal" class="mcp-tab-content" style="display: none;">
+          <div class="mcp-internal-tools-list" id="mcp-internal-tools-list">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
       </div>
-      <div style="border-top: 1px solid var(--border-subtle); padding-top: 12px;">
-        <p style="font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-dim); line-height: 1.6;">
-          Verbose AI v1.0 &bull; Neon Lakebase Postgres &bull; Gemini AI<br>
-          Answers grounded exclusively in verified book passages.
-        </p>
+
+      <!-- Settings Pane 3: Account -->
+      <div id="settings-pane-account" class="settings-pane" style="display: none;">
+        <div class="account-card">
+          <div style="display: flex; align-items: center; gap: 14px;">
+            <?php if (!empty($avatarUrl)): ?>
+              <img src="<?= htmlspecialchars($avatarUrl) ?>" alt="Avatar" class="user-avatar" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border-medium);">
+            <?php else: ?>
+              <div class="user-avatar" style="width: 44px; height: 44px; font-size: 1.1rem; border-radius: 50%;"><?= strtoupper(substr($displayName, 0, 1)) ?></div>
+            <?php endif; ?>
+            <div>
+              <div style="font-size: 1rem; font-weight: 600; color: var(--text-main);"><?= htmlspecialchars($displayName) ?></div>
+              <div style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted);"><?= htmlspecialchars($userEmail) ?></div>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap;">
+            <?php if ($isUnlimited): ?>
+              <span class="account-badge unlim">&infin; Unlimited Developer Plan</span>
+            <?php else: ?>
+              <span class="account-badge quota"><?= $creditsRemaining ?> / <?= $creditsTotal ?> Turn Credits</span>
+            <?php endif; ?>
+            <span class="account-badge tier">Active Model: <?= ucfirst($selectedTier) ?> Cluster</span>
+          </div>
+        </div>
+
+        <div style="border-top: 1px solid var(--border-subtle); padding-top: 16px; display: flex; justify-content: flex-end;">
+          <?php if ($isGuest): ?>
+            <a href="/login" class="mcp-btn-primary" style="text-decoration: none;">Sign In to Save Chats</a>
+          <?php else: ?>
+            <a href="/logout" class="mcp-btn-secondary" style="text-decoration: none; color: #ff6b6b;">Sign Out</a>
+          <?php endif; ?>
+        </div>
       </div>
     </div>
   </div>
@@ -291,6 +579,5 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
   <script src="/js/vgpu-background.js"></script>
   <script src="/js/starfield.js"></script>
   <script src="/js/app.js"></script>
-  <script src="/js/mascot.js"></script>
 </body>
 </html>

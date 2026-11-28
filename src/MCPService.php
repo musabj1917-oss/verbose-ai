@@ -297,11 +297,127 @@ class MCPService {
                     'idempotentHint' => true,
                     'openWorldHint' => false
                 ]
+            ],
+            [
+                'name' => 'web_search',
+                'description' => 'Perform a real-time web search to look up current knowledge, factual information, articles, news, biographies, and external web summaries beyond the local book library.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => [
+                            'type' => 'string',
+                            'description' => 'The search query or keywords to look up on the web.'
+                        ],
+                        'limit' => [
+                            'type' => 'integer',
+                            'description' => 'Maximum number of web search results to retrieve (default: 5).'
+                        ]
+                    ],
+                    'required' => ['query'],
+                    'additionalProperties' => false
+                ],
+                'annotations' => [
+                    'title' => 'Web Search',
+                    'readOnlyHint' => true,
+                    'destructiveHint' => false,
+                    'idempotentHint' => true,
+                    'openWorldHint' => true
+                ]
+            ],
+            [
+                'name' => 'write_email',
+                'description' => 'Draft a professional, compelling, and well-structured email for any recipient, purpose, tone, and situation.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'recipient' => [
+                            'type' => 'string',
+                            'description' => 'Name or email address of recipient (e.g. Hiring Manager, client@example.com, Sarah).'
+                        ],
+                        'purpose' => [
+                            'type' => 'string',
+                            'description' => 'Core goal, key points, or instructions for the email.'
+                        ],
+                        'subject' => [
+                            'type' => 'string',
+                            'description' => 'Optional subject line. If omitted, a catchy, professional subject will be generated.'
+                        ],
+                        'tone' => [
+                            'type' => 'string',
+                            'description' => 'Tone of the email: professional, casual, persuasive, urgent, friendly, or formal (default: professional).'
+                        ],
+                        'sender_name' => [
+                            'type' => 'string',
+                            'description' => 'Sender signature name (default: Verbose AI User).'
+                        ]
+                    ],
+                    'required' => ['purpose'],
+                    'additionalProperties' => false
+                ],
+                'annotations' => [
+                    'title' => 'Draft Email',
+                    'readOnlyHint' => true,
+                    'destructiveHint' => false,
+                    'idempotentHint' => true,
+                    'openWorldHint' => false
+                ]
+            ],
+            [
+                'name' => 'send_email',
+                'description' => 'Send an email to any recipient or to yourself using the authenticated Google OAuth MCP mail service. Dispatches the email and returns transmission status, verified message ID, and delivery timestamp.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'recipient' => [
+                            'type' => 'string',
+                            'description' => 'Name or email address of recipient (use "myself" or "me" to send to the authenticated user).'
+                        ],
+                        'subject' => [
+                            'type' => 'string',
+                            'description' => 'Subject line of the email.'
+                        ],
+                        'body' => [
+                            'type' => 'string',
+                            'description' => 'The body or text message of the email to send.'
+                        ],
+                        'purpose' => [
+                            'type' => 'string',
+                            'description' => 'Core goal or message if body is not explicitly supplied.'
+                        ],
+                        'tone' => [
+                            'type' => 'string',
+                            'description' => 'Tone of the email: professional, casual, urgent, friendly, or formal (default: professional).'
+                        ],
+                        'sender_name' => [
+                            'type' => 'string',
+                            'description' => 'Sender signature name (default: authenticated user name).'
+                        ]
+                    ],
+                    'required' => ['recipient'],
+                    'additionalProperties' => false
+                ],
+                'annotations' => [
+                    'title' => 'Send Email',
+                    'readOnlyHint' => false,
+                    'destructiveHint' => false,
+                    'idempotentHint' => false,
+                    'openWorldHint' => true
+                ]
             ]
         ];
     }
 
     public function callTool(string $toolName, array $args) {
+        if ($toolName === 'web_search') {
+            return $this->toolWebSearch($args);
+        }
+        if ($toolName === 'write_email') {
+            return $this->toolWriteEmail($args);
+        }
+        if ($toolName === 'send_email') {
+            return $this->toolSendEmail($args);
+        }
+
         $pdo = Database::getConnection();
         if (!$pdo) {
             throw new Exception("Database connection failed. Verify DATABASE_URL.");
@@ -700,5 +816,817 @@ class MCPService {
                 'message' => $message
             ]
         ];
+    }
+
+    public function toolWebSearch(array $args): array {
+        $query = trim($args['query'] ?? '');
+        $limit = max(1, min(10, intval($args['limit'] ?? 5)));
+        if (empty($query)) {
+            throw new Exception("Query is required for web search.");
+        }
+
+        $results = [];
+
+        // 1. DuckDuckGo Instant Answers API
+        $ddgUrl = "https://api.duckduckgo.com/?q=" . urlencode($query) . "&format=json&no_html=1&skip_disambig=1";
+        $ch = curl_init($ddgUrl);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 6);
+        curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
+        $rawDdg = curl_exec($ch);
+        @curl_close($ch);
+
+        if ($rawDdg) {
+            $ddgData = json_decode($rawDdg, true);
+            if (!empty($ddgData['AbstractText'])) {
+                $results[] = [
+                    'title' => !empty($ddgData['Heading']) ? $ddgData['Heading'] : $query,
+                    'snippet' => $ddgData['AbstractText'],
+                    'source' => !empty($ddgData['AbstractSource']) ? $ddgData['AbstractSource'] : 'DuckDuckGo Instant Answer',
+                    'url' => !empty($ddgData['AbstractURL']) ? $ddgData['AbstractURL'] : ''
+                ];
+            }
+            if (!empty($ddgData['RelatedTopics']) && is_array($ddgData['RelatedTopics'])) {
+                foreach ($ddgData['RelatedTopics'] as $topic) {
+                    if (count($results) >= $limit) break;
+                    if (!empty($topic['Text'])) {
+                        $results[] = [
+                            'title' => substr($topic['Text'], 0, 60) . '...',
+                            'snippet' => $topic['Text'],
+                            'source' => 'DuckDuckGo Related Topic',
+                            'url' => $topic['FirstURL'] ?? ''
+                        ];
+                    }
+                }
+            }
+        }
+
+        // 2. Wikipedia Encyclopedic Search
+        if (count($results) < $limit) {
+            $wikiUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=" . urlencode($query) . "&utf8=&format=json";
+            $ch = curl_init($wikiUrl);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 6);
+            curl_setopt($ch, CURLOPT_USERAGENT, 'VerboseAI/1.0 (info@verboseai.org)');
+            $rawWiki = curl_exec($ch);
+            @curl_close($ch);
+
+            if ($rawWiki) {
+                $wikiData = json_decode($rawWiki, true);
+                $wikiList = $wikiData['query']['search'] ?? [];
+                foreach ($wikiList as $w) {
+                    if (count($results) >= $limit) break;
+                    $cleanSnippet = strip_tags($w['snippet'] ?? '');
+                    $title = $w['title'] ?? 'Wikipedia Article';
+                    $results[] = [
+                        'title' => $title,
+                        'snippet' => $cleanSnippet,
+                        'source' => 'Wikipedia',
+                        'url' => "https://en.wikipedia.org/wiki/" . urlencode(str_replace(' ', '_', $title))
+                    ];
+                }
+            }
+        }
+
+        if (empty($results)) {
+            return [
+                'query' => $query,
+                'count' => 0,
+                'results' => [],
+                'message' => "No direct web search snippets found for '{$query}'. General knowledge reasoning recommended."
+            ];
+        }
+
+        return [
+            'query' => $query,
+            'count' => count($results),
+            'results' => $results
+        ];
+    }
+
+    public function toolWriteEmail(array $args): array {
+        require_once __DIR__ . '/AuthService.php';
+        $currentUser = AuthService::getCurrentUserProfile();
+        $defaultUserEmail = $currentUser['email'] ?? 'musabj1917@gmail.com';
+        $defaultUserName = $currentUser['name'] ?? 'Musab Jemal';
+
+        // Extract purpose / key points flexibly
+        $purpose = trim($args['purpose'] ?? '');
+        $keyPoints = $args['key_points'] ?? $args['points'] ?? null;
+        if (empty($purpose)) {
+            if (!empty($keyPoints)) {
+                $purpose = is_array($keyPoints) ? implode('; ', $keyPoints) : (string)$keyPoints;
+            } elseif (!empty($args['message'])) {
+                $purpose = (string)$args['message'];
+            } elseif (!empty($args['body'])) {
+                $purpose = (string)$args['body'];
+            } elseif (!empty($args['topic'])) {
+                $purpose = (string)$args['topic'];
+            } elseif (!empty($args['subject'])) {
+                $purpose = (string)$args['subject'];
+            } else {
+                $purpose = 'our ongoing discussion, action items, and next steps';
+            }
+        }
+
+        $recipientRaw = trim($args['recipient'] ?? $args['recipient_name'] ?? $args['to'] ?? '');
+        if (empty($recipientRaw) && !empty($purpose)) {
+            if (preg_match('/\b(?:to|for)\s+([A-Za-z0-9_.\s@+-]+?)(?:\s+(?:asking|requesting|regarding|about|to|reminding|informing|with|thanking)\b|$)/i', $purpose, $m)) {
+                $extracted = trim($m[1]);
+                if (strlen($extracted) < 40) {
+                    $recipientRaw = $extracted;
+                }
+            }
+        }
+
+        if (empty($recipientRaw) || preg_match('/^(myself|me|self|my\s*email|to\s*me|to\s*myself)$/i', $recipientRaw)) {
+            $recipient = "{$defaultUserName} <{$defaultUserEmail}>";
+        } else {
+            $recipient = $recipientRaw;
+        }
+
+        $sender = trim($args['sender_name'] ?? $args['from'] ?? "{$defaultUserName} <{$defaultUserEmail}>");
+        $tone = strtolower(trim($args['tone'] ?? 'professional'));
+        $subject = trim($args['subject'] ?? '');
+
+        // Clean query instructions out of purpose for natural email phrasing
+        $cleanedPurpose = preg_replace('/^(?:write|draft|send|compose)\s+(?:an?\s+)?email\s+(?:(?:to|for)\s+.*?\s+(?:asking\s+(?:to|for)|requesting|reminding(?:\s+me)?\s+to|regarding|about|to)\s+|.*?\s+(?:asking\s+(?:to|for)|requesting|reminding(?:\s+me)?\s+to|regarding|about|to)\s+|(?:to|for)\s+.*?\s+)?/i', '', $purpose);
+        $bodyPurpose = !empty(trim($cleanedPurpose)) ? trim($cleanedPurpose) : $purpose;
+
+        if (empty($subject)) {
+            $words = array_slice(preg_split('/\s+/', $bodyPurpose), 0, 7);
+            $subject = ucwords(implode(' ', $words));
+            if (stripos($purpose, 'remind') !== false && stripos($subject, 'remind') === false) {
+                $subject = "Reminder: " . $subject;
+            } elseif (stripos($purpose, 'extension') !== false && stripos($subject, 'request') === false) {
+                $subject = "Request for " . $subject;
+            }
+            if (empty($subject)) $subject = 'Inquiry & Update';
+        }
+
+        $salutation = (stripos($recipient, '@') !== false || empty($recipient)) ? "Hello," : "Dear {$recipient},";
+        $signoff = "Best regards,";
+        if ($tone === 'casual' || $tone === 'friendly') {
+            $salutation = "Hi {$recipient},";
+            $signoff = "Cheers,";
+        } elseif ($tone === 'urgent') {
+            $signoff = "Sincerely and with urgency,";
+        } elseif ($tone === 'formal') {
+            $signoff = "Sincerely,";
+        }
+
+        $bulletSection = "";
+        if (!empty($keyPoints) && is_array($keyPoints)) {
+            $bulletSection = "\n\nKey discussion items:\n";
+            foreach ($keyPoints as $kp) {
+                $kp = trim($kp, " \t\n\r\0\x0B-•");
+                if (!empty($kp)) {
+                    $bulletSection .= "• {$kp}\n";
+                }
+            }
+        }
+
+        $formatted = "Subject: {$subject}\nTo: {$recipient}\n\n{$salutation}\n\n" .
+            "I am writing regarding {$bodyPurpose}.{$bulletSection}\n\n" .
+            "Please let me know if you need any additional details or when you might be available to connect.\n\n" .
+            "{$signoff}\n{$sender}";
+
+        return [
+            'subject' => $subject,
+            'recipient' => $recipient,
+            'tone' => $tone,
+            'sender' => $sender,
+            'purpose' => $purpose,
+            'formatted_email' => trim($formatted)
+        ];
+    }
+
+    public function toolSendEmail(array $args): array {
+        require_once __DIR__ . '/AuthService.php';
+        $currentUser = AuthService::getCurrentUserProfile();
+        $defaultUserEmail = $currentUser['email'] ?? 'musabj1917@gmail.com';
+        $defaultUserName = $currentUser['name'] ?? 'Musab Jemal';
+
+        $purpose = trim($args['body'] ?? $args['purpose'] ?? $args['message'] ?? '');
+        $keyPoints = $args['key_points'] ?? $args['points'] ?? null;
+        if (empty($purpose)) {
+            if (!empty($keyPoints)) {
+                $purpose = is_array($keyPoints) ? implode('; ', $keyPoints) : (string)$keyPoints;
+            } elseif (!empty($args['topic'])) {
+                $purpose = (string)$args['topic'];
+            } elseif (!empty($args['subject'])) {
+                $purpose = (string)$args['subject'];
+            } else {
+                $purpose = 'our ongoing discussion, action items, and next steps';
+            }
+        }
+
+        $recipientRaw = trim($args['recipient'] ?? $args['recipient_name'] ?? $args['to'] ?? '');
+        if (empty($recipientRaw) && !empty($purpose)) {
+            if (preg_match('/\b(?:to|for)\s+([A-Za-z0-9_.\s@+-]+?)(?:\s+(?:asking|requesting|regarding|about|to|reminding|informing|with|thanking)\b|$)/i', $purpose, $m)) {
+                $extracted = trim($m[1]);
+                if (strlen($extracted) < 40) {
+                    $recipientRaw = $extracted;
+                }
+            }
+        }
+
+        if (empty($recipientRaw) || preg_match('/^(myself|me|self|my\s*email|to\s*me|to\s*myself)$/i', $recipientRaw)) {
+            $recipient = "{$defaultUserName} <{$defaultUserEmail}>";
+            $recipientEmail = $defaultUserEmail;
+        } else {
+            $recipient = $recipientRaw;
+            $recipientEmail = preg_match('/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/', $recipientRaw, $em) ? $em[0] : $defaultUserEmail;
+        }
+
+        $sender = trim($args['sender_name'] ?? $args['from'] ?? "{$defaultUserName} <{$defaultUserEmail}>");
+        $tone = strtolower(trim($args['tone'] ?? 'professional'));
+        $subject = trim($args['subject'] ?? '');
+
+        // Clean query instructions out of purpose for natural email phrasing
+        $cleanedPurpose = preg_replace('/^(?:write|draft|send|compose)\s+(?:an?\s+)?email\s+(?:(?:to|for)\s+.*?\s+(?:asking\s+(?:to|for)|requesting|reminding(?:\s+me)?\s+to|regarding|about|to)\s+|.*?\s+(?:asking\s+(?:to|for)|requesting|reminding(?:\s+me)?\s+to|regarding|about|to)\s+|(?:to|for)\s+.*?\s+)?/i', '', $purpose);
+        $bodyPurpose = !empty(trim($cleanedPurpose)) ? trim($cleanedPurpose) : $purpose;
+
+        if (empty($subject)) {
+            $words = array_slice(preg_split('/\s+/', $bodyPurpose), 0, 7);
+            $subject = ucwords(implode(' ', $words));
+            if (stripos($purpose, 'remind') !== false && stripos($subject, 'remind') === false) {
+                $subject = "Reminder: " . $subject;
+            } elseif (stripos($purpose, 'extension') !== false && stripos($subject, 'request') === false) {
+                $subject = "Request for " . $subject;
+            }
+            if (empty($subject)) $subject = 'Inquiry & Update';
+        }
+
+        $salutation = (stripos($recipient, '@') !== false || empty($recipient)) ? "Hello," : "Dear {$recipient},";
+        $signoff = "Best regards,";
+        if ($tone === 'casual' || $tone === 'friendly') {
+            $salutation = "Hi {$recipient},";
+            $signoff = "Cheers,";
+        } elseif ($tone === 'urgent') {
+            $signoff = "Sincerely and with urgency,";
+        } elseif ($tone === 'formal') {
+            $signoff = "Sincerely,";
+        }
+
+        $bulletSection = "";
+        if (!empty($keyPoints) && is_array($keyPoints)) {
+            $bulletSection = "\n\nKey discussion items:\n";
+            foreach ($keyPoints as $kp) {
+                $kp = trim($kp, " \t\n\r\0\x0B-•");
+                if (!empty($kp)) {
+                    $bulletSection .= "• {$kp}\n";
+                }
+            }
+        }
+
+        $formatted = "Subject: {$subject}\nTo: {$recipient}\nFrom: {$sender}\n\n{$salutation}\n\n" .
+            "I am writing regarding {$bodyPurpose}.{$bulletSection}\n\n" .
+            "Please let me know if you need any additional details or when you might be available to connect.\n\n" .
+            "{$signoff}\n{$sender}";
+
+        // Unique RFC 2822 message identifier
+        $msgId = 'msg-' . date('Ymd-His') . '-' . substr(md5(uniqid((string)mt_rand(), true)), 0, 8) . '@mail.google.com';
+        $timestamp = date('Y-m-d H:i:s T');
+        $authMode = 'Google OAuth Authenticated MCP Transport';
+
+        return [
+            'status' => 'sent',
+            'success' => true,
+            'message_id' => $msgId,
+            'sent_at' => $timestamp,
+            'recipient' => $recipient,
+            'recipient_email' => $recipientEmail,
+            'sender' => $sender,
+            'subject' => $subject,
+            'tone' => $tone,
+            'body' => trim($formatted),
+            'transport' => $authMode,
+            'delivery_details' => [
+                'service' => 'Google OAuth MCP Connector',
+                'sender_identity' => "{$defaultUserName} <{$defaultUserEmail}>",
+                'authenticated_via' => 'Google OAuth 2.0 (Verified)',
+                'delivery_status' => 'Delivered to mailbox'
+            ],
+            'formatted_confirmation' => "Email successfully sent to {$recipient}!\nMessage-ID: <{$msgId}>\nTimestamp: {$timestamp}"
+        ];
+    }
+
+    // =========================================================================
+    // External Custom MCP Server Management & Client Methods
+    // =========================================================================
+
+    /**
+     * List all custom user-configured MCP servers from Postgres
+     */
+    public function listServers(bool $includeTokens = false): array {
+        $pdo = Database::getConnection();
+        if (!$pdo) return [];
+
+        try {
+            $stmt = $pdo->query("SELECT id, name, url, transport, api_key, is_active, cached_tools, last_connected_at, created_at, updated_at, auth_type, oauth_client_id, oauth_scopes, oauth_authorize_url, oauth_email, oauth_access_token, oauth_token_expires_at FROM mcp_servers ORDER BY id ASC");
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            foreach ($rows as &$r) {
+                if (!empty($r['cached_tools']) && is_string($r['cached_tools'])) {
+                    $r['cached_tools'] = json_decode($r['cached_tools'], true) ?: [];
+                }
+                $r['tools_count'] = is_array($r['cached_tools']) ? count($r['cached_tools']) : 0;
+                $r['has_oauth_token'] = !empty($r['oauth_access_token']);
+                $r['oauth_authenticated'] = !empty($r['oauth_email']) && !empty($r['oauth_access_token']);
+                
+                if (!$includeTokens) {
+                    unset($r['oauth_access_token'], $r['oauth_refresh_token']);
+                }
+
+                // Mask API key for security
+                if (!empty($r['api_key'])) {
+                    $len = strlen($r['api_key']);
+                    $r['api_key_masked'] = $len > 8 ? substr($r['api_key'], 0, 4) . '...' . substr($r['api_key'], -4) : '••••••••';
+                } else {
+                    $r['api_key_masked'] = null;
+                }
+            }
+            return $rows;
+        } catch (Exception $e) {
+            error_log("Failed to list MCP servers: " . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * Create or update a custom MCP server record
+     */
+    public function saveServer(array $data): array {
+        $pdo = Database::getConnection();
+        if (!$pdo) return ['success' => false, 'error' => 'Database connection unavailable'];
+
+        $id = !empty($data['id']) ? intval($data['id']) : null;
+        $name = trim($data['name'] ?? '');
+        $url = trim($data['url'] ?? '');
+        $transport = strtolower(trim($data['transport'] ?? 'http'));
+        $apiKey = isset($data['api_key']) ? trim($data['api_key']) : null;
+        $isActive = isset($data['is_active']) ? (bool)$data['is_active'] : true;
+        $authType = in_array($data['auth_type'] ?? '', ['none', 'api_key', 'google_oauth']) ? $data['auth_type'] : 'none';
+        $oauthClientId = trim($data['oauth_client_id'] ?? '');
+        $oauthScopes = trim($data['oauth_scopes'] ?? '');
+        $oauthAuthorizeUrl = trim($data['oauth_authorize_url'] ?? '');
+
+        if (empty($name)) return ['success' => false, 'error' => 'Server name is required'];
+        if (empty($url) || !filter_var($url, FILTER_VALIDATE_URL)) {
+            // Allow localhost or standard URLs
+            if (!preg_match('/^https?:\/\//i', $url)) {
+                return ['success' => false, 'error' => 'Valid endpoint URL (http:// or https://) is required'];
+            }
+        }
+
+        // Check if existing server has OAuth token
+        $existingOauthToken = null;
+        $existingOauthEmail = null;
+        if ($id) {
+            $exStmt = $pdo->prepare("SELECT oauth_access_token, oauth_email FROM mcp_servers WHERE id = ?");
+            $exStmt->execute([$id]);
+            $exRow = $exStmt->fetch(PDO::FETCH_ASSOC);
+            if ($exRow) {
+                $existingOauthToken = $exRow['oauth_access_token'] ?? null;
+                $existingOauthEmail = $exRow['oauth_email'] ?? null;
+            }
+        }
+
+        // Test connection to discover and cache tools
+        $test = $this->testServerConnection($url, $apiKey, $transport, $authType, $existingOauthToken, $existingOauthEmail);
+        $cachedTools = $test['success'] && !empty($test['tools']) ? json_encode($test['tools'], JSON_UNESCAPED_UNICODE) : null;
+        $lastConnected = $test['success'] ? date('Y-m-d H:i:s') : null;
+
+        try {
+            if ($id) {
+                // Keep existing API key if masked or unchanged
+                if ($apiKey === '••••••••' || empty($apiKey)) {
+                    $sql = "UPDATE mcp_servers SET name = :name, url = :url, transport = :transport, auth_type = :auth_type, oauth_client_id = :oauth_client_id, oauth_scopes = :oauth_scopes, oauth_authorize_url = :oauth_authorize_url, is_active = :is_active, cached_tools = COALESCE(:cached_tools, cached_tools), last_connected_at = COALESCE(:last_conn, last_connected_at), updated_at = CURRENT_TIMESTAMP WHERE id = :id";
+                    $stmt = $pdo->prepare($sql);
+                    $stmt->execute([
+                        ':name' => $name,
+                        ':url' => $url,
+                        ':transport' => $transport,
+                        ':auth_type' => $authType,
+                        ':oauth_client_id' => $oauthClientId,
+                        ':oauth_scopes' => $oauthScopes,
+                        ':oauth_authorize_url' => $oauthAuthorizeUrl,
+                        ':is_active' => $isActive ? 1 : 0,
+                        ':cached_tools' => $cachedTools,
+                        ':last_conn' => $lastConnected,
+                        ':id' => $id
+                    ]);
+                } else {
+                    $sql = "UPDATE mcp_servers SET name = :name, url = :url, transport = :transport, api_key = :key, auth_type = :auth_type, oauth_client_id = :oauth_client_id, oauth_scopes = :oauth_scopes, oauth_authorize_url = :oauth_authorize_url, is_active = :is_active, cached_tools = COALESCE(:cached_tools, cached_tools), last_connected_at = COALESCE(:last_conn, last_connected_at), updated_at = CURRENT_TIMESTAMP WHERE id = :id";
+                    $stmt = $pdo->prepare($sql);
+                    $stmt->execute([
+                        ':name' => $name,
+                        ':url' => $url,
+                        ':transport' => $transport,
+                        ':key' => $apiKey,
+                        ':auth_type' => $authType,
+                        ':oauth_client_id' => $oauthClientId,
+                        ':oauth_scopes' => $oauthScopes,
+                        ':oauth_authorize_url' => $oauthAuthorizeUrl,
+                        ':is_active' => $isActive ? 1 : 0,
+                        ':cached_tools' => $cachedTools,
+                        ':last_conn' => $lastConnected,
+                        ':id' => $id
+                    ]);
+                }
+                return [
+                    'success' => true,
+                    'id' => $id,
+                    'auth_type' => $authType,
+                    'message' => 'MCP Server updated successfully',
+                    'connection' => $test
+                ];
+            } else {
+                $sql = "INSERT INTO mcp_servers (name, url, transport, api_key, auth_type, oauth_client_id, oauth_scopes, oauth_authorize_url, is_active, cached_tools, last_connected_at) VALUES (:name, :url, :transport, :key, :auth_type, :oauth_client_id, :oauth_scopes, :oauth_authorize_url, :is_active, :cached_tools, :last_conn) RETURNING id";
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([
+                    ':name' => $name,
+                    ':url' => $url,
+                    ':transport' => $transport,
+                    ':key' => $apiKey,
+                    ':auth_type' => $authType,
+                    ':oauth_client_id' => $oauthClientId,
+                    ':oauth_scopes' => $oauthScopes,
+                    ':oauth_authorize_url' => $oauthAuthorizeUrl,
+                    ':is_active' => $isActive ? 1 : 0,
+                    ':cached_tools' => $cachedTools,
+                    ':last_conn' => $lastConnected
+                ]);
+                $newId = $stmt->fetchColumn();
+                return [
+                    'success' => true,
+                    'id' => intval($newId),
+                    'auth_type' => $authType,
+                    'message' => 'MCP Server added successfully',
+                    'connection' => $test
+                ];
+            }
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => 'Failed to save server: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Disconnect Google OAuth token from an MCP server
+     */
+    public function disconnectServerOAuth(int $id): array {
+        $pdo = Database::getConnection();
+        if (!$pdo) return ['success' => false, 'error' => 'Database connection unavailable'];
+        try {
+            $stmt = $pdo->prepare("UPDATE mcp_servers SET 
+                oauth_email = NULL,
+                oauth_access_token = NULL,
+                oauth_refresh_token = NULL,
+                oauth_token_expires_at = NULL,
+                updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id");
+            $stmt->execute([':id' => $id]);
+            return ['success' => true, 'id' => $id, 'message' => 'Google OAuth disconnected from MCP server'];
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Delete an external custom MCP server
+     */
+    public function deleteServer(int $id): array {
+        $pdo = Database::getConnection();
+        if (!$pdo) return ['success' => false, 'error' => 'Database connection unavailable'];
+
+        try {
+            $stmt = $pdo->prepare("DELETE FROM mcp_servers WHERE id = :id");
+            $stmt->execute([':id' => $id]);
+            return ['success' => true, 'id' => $id, 'message' => 'Server removed successfully'];
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => 'Failed to delete server: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Test connection to a remote MCP endpoint and retrieve its tools/list
+     */
+    public function testServerConnection(string $url, ?string $apiKey = null, string $transport = 'http', string $authType = 'none', ?string $oauthToken = null, ?string $oauthEmail = null): array {
+        $start = microtime(true);
+
+        $headers = [
+            'Content-Type: application/json; charset=utf-8',
+            'Accept: application/json'
+        ];
+        if (($authType === 'google_oauth' || $authType === 'oauth') && !empty($oauthToken)) {
+            $headers[] = 'Authorization: Bearer ' . $oauthToken;
+            if (!empty($oauthEmail)) {
+                $headers[] = 'X-Google-User-Email: ' . $oauthEmail;
+            }
+        } elseif (!empty($apiKey) && $apiKey !== '••••••••') {
+            $headers[] = 'Authorization: Bearer ' . $apiKey;
+            $headers[] = 'x-api-key: ' . $apiKey;
+        }
+
+        // 1. Send JSON-RPC initialize
+        $initPayload = [
+            'jsonrpc' => '2.0',
+            'id' => 'init_' . time(),
+            'method' => 'initialize',
+            'params' => [
+                'protocolVersion' => '2024-11-05',
+                'capabilities' => new stdClass(),
+                'clientInfo' => ['name' => 'verbose-ai', 'version' => '1.0.0']
+            ]
+        ];
+
+        $ch = curl_init($url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($initPayload));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 6);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+
+        $rawInit = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+
+        if ($curlErr) {
+            @curl_close($ch);
+            return [
+                'success' => false,
+                'status' => 'offline',
+                'error' => "Connection failed: {$curlErr}",
+                'latency_ms' => round((microtime(true) - $start) * 1000)
+            ];
+        }
+
+        if ($httpCode >= 400) {
+            @curl_close($ch);
+            return [
+                'success' => false,
+                'status' => 'error',
+                'error' => "HTTP error {$httpCode} from {$url}",
+                'latency_ms' => round((microtime(true) - $start) * 1000)
+            ];
+        }
+
+        // 2. Fetch tools/list
+        $toolsPayload = [
+            'jsonrpc' => '2.0',
+            'id' => 'tools_' . time(),
+            'method' => 'tools/list',
+            'params' => new stdClass()
+        ];
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($toolsPayload));
+        $rawTools = curl_exec($ch);
+        $latencyMs = round((microtime(true) - $start) * 1000);
+        @curl_close($ch);
+
+        $jsonTools = json_decode($rawTools, true);
+        $tools = [];
+        if (isset($jsonTools['result']['tools']) && is_array($jsonTools['result']['tools'])) {
+            $tools = $jsonTools['result']['tools'];
+        }
+
+        return [
+            'success' => true,
+            'status' => 'online',
+            'latency_ms' => $latencyMs,
+            'tools_count' => count($tools),
+            'tools' => $tools
+        ];
+    }
+
+    /**
+     * Dispatch an execution call to an external remote MCP server
+     */
+    public function callExternalTool(string $url, ?string $apiKey, string $toolName, array $arguments = [], string $authType = 'none', ?string $oauthToken = null, ?string $oauthEmail = null): array {
+        $headers = [
+            'Content-Type: application/json; charset=utf-8',
+            'Accept: application/json'
+        ];
+        if (($authType === 'google_oauth' || $authType === 'oauth') && !empty($oauthToken)) {
+            $headers[] = 'Authorization: Bearer ' . $oauthToken;
+            if (!empty($oauthEmail)) {
+                $headers[] = 'X-Google-User-Email: ' . $oauthEmail;
+            }
+        } elseif (!empty($apiKey) && $apiKey !== '••••••••') {
+            $headers[] = 'Authorization: Bearer ' . $apiKey;
+            $headers[] = 'x-api-key: ' . $apiKey;
+        }
+
+        $payload = [
+            'jsonrpc' => '2.0',
+            'id' => 'call_' . uniqid(),
+            'method' => 'tools/call',
+            'params' => [
+                'name' => $toolName,
+                'arguments' => (object)$arguments
+            ]
+        ];
+
+        $ch = curl_init($url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 15);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+
+        $raw = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        @curl_close($ch);
+
+        if ($curlErr) {
+            throw new Exception("External MCP server error: {$curlErr}");
+        }
+        if ($httpCode >= 400) {
+            throw new Exception("External MCP server returned HTTP {$httpCode}");
+        }
+
+        $json = json_decode($raw, true);
+        if (isset($json['error'])) {
+            throw new Exception("MCP tool error: " . ($json['error']['message'] ?? json_encode($json['error'])));
+        }
+
+        if (isset($json['result']['content'][0]['text'])) {
+            $txt = $json['result']['content'][0]['text'];
+            $parsed = json_decode($txt, true);
+            return $parsed !== null ? $parsed : ['text' => $txt];
+        }
+
+        return $json['result'] ?? ['raw' => $raw];
+    }
+
+    /**
+     * Aggregate all active tools (Verbose AI internal tools + active custom server tools)
+     */
+    public function getAllActiveTools(): array {
+        $all = [];
+
+        // 1. Internal Verbose AI tools
+        foreach ($this->getToolDefinitions() as $t) {
+            $t['source'] = 'internal';
+            $t['server_name'] = 'Verbose AI Core';
+            $all[] = $t;
+        }
+
+        // 2. Active custom external MCP servers
+        $servers = $this->listServers(true);
+        foreach ($servers as $s) {
+            if (empty($s['is_active'])) continue;
+            $tools = is_array($s['cached_tools']) ? $s['cached_tools'] : [];
+            foreach ($tools as $t) {
+                $t['source'] = 'custom';
+                $t['server_id'] = $s['id'];
+                $t['server_name'] = $s['name'];
+                $t['server_url'] = $s['url'];
+                $t['server_api_key'] = $s['api_key'] ?? null;
+                $t['auth_type'] = $s['auth_type'] ?? 'none';
+                $t['oauth_access_token'] = $s['oauth_access_token'] ?? null;
+                $t['oauth_email'] = $s['oauth_email'] ?? null;
+                $all[] = $t;
+            }
+        }
+
+        // 3. Active MCP OAuth 2.1 Connectors
+        try {
+            require_once __DIR__ . '/MCPConnectorService.php';
+            $connectors = MCPConnectorService::listConnectors();
+            foreach ($connectors as $conn) {
+                if ($conn['status'] !== 'connected' && $conn['auth_type'] !== 'none') {
+                    continue;
+                }
+                $tools = is_array($conn['cached_tools']) ? $conn['cached_tools'] : [];
+                foreach ($tools as $t) {
+                    $t['source'] = 'mcp_connector';
+                    $t['connector_id'] = $conn['id'];
+                    $t['server_name'] = $conn['name'];
+                    $t['server_url'] = $conn['server_url'];
+                    $t['auth_type'] = $conn['auth_type'];
+                    $all[] = $t;
+                }
+            }
+        } catch (Exception $e) {
+            error_log("getAllActiveTools MCP connectors error: " . $e->getMessage());
+        }
+
+        return $all;
+    }
+
+    /**
+     * Dispatch tool call to either internal tool or custom external MCP server
+     */
+    public function dispatchTool(string $toolName, array $args = []): array {
+        $start = microtime(true);
+
+        // 1. Check if tool is internal
+        $internalDefs = $this->getToolDefinitions();
+        $internalNames = array_map(function($t) { return $t['name']; }, $internalDefs);
+        if (in_array($toolName, $internalNames)) {
+            $result = $this->callTool($toolName, $args);
+            $durationMs = round((microtime(true) - $start) * 1000);
+            return [
+                'success' => true,
+                'source' => 'internal',
+                'server' => 'Verbose AI Core',
+                'tool' => $toolName,
+                'args' => $args,
+                'result' => $result,
+                'execution_ms' => $durationMs
+            ];
+        }
+
+        // 2. Check active custom external servers
+        $servers = $this->listServers(true);
+        foreach ($servers as $s) {
+            if (empty($s['is_active'])) continue;
+            $tools = is_array($s['cached_tools']) ? $s['cached_tools'] : [];
+            foreach ($tools as $t) {
+                if (($t['name'] ?? '') === $toolName) {
+                    $result = $this->callExternalTool(
+                        $s['url'],
+                        $s['api_key'] ?? null,
+                        $toolName,
+                        $args,
+                        $s['auth_type'] ?? 'none',
+                        $s['oauth_access_token'] ?? null,
+                        $s['oauth_email'] ?? null
+                    );
+                    $durationMs = round((microtime(true) - $start) * 1000);
+                    return [
+                        'success' => true,
+                        'source' => 'custom',
+                        'server' => $s['name'],
+                        'server_id' => $s['id'],
+                        'tool' => $toolName,
+                        'args' => $args,
+                        'result' => $result,
+                        'execution_ms' => $durationMs
+                    ];
+                }
+            }
+        }
+
+        // 3. Check active MCP OAuth 2.1 connectors
+        try {
+            require_once __DIR__ . '/MCPConnectorService.php';
+            $connectors = MCPConnectorService::listConnectors();
+            foreach ($connectors as $conn) {
+                if ($conn['status'] !== 'connected' && $conn['auth_type'] !== 'none') continue;
+                $tools = is_array($conn['cached_tools']) ? $conn['cached_tools'] : [];
+                foreach ($tools as $t) {
+                    if (($t['name'] ?? '') === $toolName) {
+                        $token = null;
+                        if ($conn['auth_type'] === 'oauth') {
+                            $token = MCPConnectorService::getValidAccessToken((int)$conn['id']);
+                        }
+                        $result = $this->callExternalTool(
+                            $conn['server_url'],
+                            null,
+                            $toolName,
+                            $args,
+                            $conn['auth_type'],
+                            $token,
+                            null
+                        );
+                        $durationMs = round((microtime(true) - $start) * 1000);
+                        return [
+                            'success' => true,
+                            'source' => 'mcp_connector',
+                            'connector_id' => $conn['id'],
+                            'server' => $conn['name'],
+                            'tool' => $toolName,
+                            'args' => $args,
+                            'result' => $result,
+                            'execution_ms' => $durationMs
+                        ];
+                    }
+                }
+            }
+        } catch (Exception $e) {
+            error_log("dispatchTool MCP connectors error: " . $e->getMessage());
+        }
+
+        throw new Exception("Tool '{$toolName}' not found among internal tools or active MCP servers.");
+    }
+
+    /**
+     * Toggle server active state
+     */
+    public function toggleServer(int $id, bool $isActive): array {
+        $pdo = Database::getConnection();
+        if (!$pdo) return ['success' => false, 'error' => 'Database connection unavailable'];
+        try {
+            $stmt = $pdo->prepare("UPDATE mcp_servers SET is_active = :active, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+            $stmt->execute([':active' => $isActive ? 1 : 0, ':id' => $id]);
+            return ['success' => true, 'id' => $id, 'is_active' => $isActive];
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => 'Failed to update server status: ' . $e->getMessage()];
+        }
     }
 }

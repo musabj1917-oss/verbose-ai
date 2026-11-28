@@ -1,12 +1,15 @@
 <?php
+error_reporting(E_ALL & ~E_DEPRECATED);
 header('Content-Type: application/json');
 require_once __DIR__ . '/../src/BookService.php';
 require_once __DIR__ . '/../src/Embedder.php';
 require_once __DIR__ . '/../src/AIService.php';
 require_once __DIR__ . '/../src/AuthService.php';
+require_once __DIR__ . '/../src/MCPService.php';
 $action = $_GET['action'] ?? '';
 $bookService = new BookService();
 $aiService = new AIService();
+$mcpService = new MCPService();
 
 if ($action === 'migrate') {
     $pdo = Database::getConnection();
@@ -430,6 +433,111 @@ if ($action === 'backfill_embeddings') {
     }
 }
 
+if ($action === 'mcp_servers') {
+    $servers = $mcpService->listServers();
+    foreach ($servers as &$s) {
+        unset($s['api_key']);
+    }
+    $totalTools = count($mcpService->getAllActiveTools());
+    echo json_encode([
+        'success' => true,
+        'servers' => $servers,
+        'total_tools' => $totalTools
+    ]);
+    exit;
+}
+
+if ($action === 'save_mcp_server') {
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $res = $mcpService->saveServer($input);
+    echo json_encode($res);
+    exit;
+}
+
+if ($action === 'delete_mcp_server') {
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $id = intval($input['id'] ?? ($_GET['id'] ?? 0));
+    if (!$id) {
+        echo json_encode(['success' => false, 'error' => 'Server ID required']);
+        exit;
+    }
+    $res = $mcpService->deleteServer($id);
+    echo json_encode($res);
+    exit;
+}
+
+if ($action === 'test_mcp_server') {
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $url = trim($input['url'] ?? '');
+    $apiKey = $input['api_key'] ?? null;
+    $transport = trim($input['transport'] ?? 'http');
+    $authType = trim($input['auth_type'] ?? 'none');
+    $oauthToken = $input['oauth_token'] ?? null;
+    $oauthEmail = $input['oauth_email'] ?? null;
+    if (empty($url)) {
+        echo json_encode(['success' => false, 'error' => 'URL is required']);
+        exit;
+    }
+    $res = $mcpService->testServerConnection($url, $apiKey, $transport, $authType, $oauthToken, $oauthEmail);
+    echo json_encode($res);
+    exit;
+}
+
+if ($action === 'disconnect_mcp_oauth') {
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $id = intval($input['id'] ?? ($_GET['id'] ?? 0));
+    if (!$id) {
+        echo json_encode(['success' => false, 'error' => 'Server ID required']);
+        exit;
+    }
+    $res = $mcpService->disconnectServerOAuth($id);
+    echo json_encode($res);
+    exit;
+}
+
+if ($action === 'toggle_mcp_server') {
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $id = intval($input['id'] ?? 0);
+    $isActive = !empty($input['is_active']);
+    if (!$id) {
+        echo json_encode(['success' => false, 'error' => 'Server ID required']);
+        exit;
+    }
+    $res = $mcpService->toggleServer($id, $isActive);
+    echo json_encode($res);
+    exit;
+}
+
+if ($action === 'mcp_internal_tools') {
+    echo json_encode([
+        'success' => true,
+        'tools' => $mcpService->getToolDefinitions()
+    ]);
+    exit;
+}
+
+if ($action === 'save_mcp_oauth_settings') {
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $selfEmail = trim($input['self_email'] ?? '');
+    $passOAuthToken = !empty($input['pass_oauth_token']);
+    if (session_status() === PHP_SESSION_NONE) {
+        @session_start();
+    }
+    $_SESSION['mcp_self_email'] = $selfEmail;
+    $_SESSION['mcp_pass_oauth_token'] = $passOAuthToken;
+    echo json_encode([
+        'success' => true,
+        'self_email' => $selfEmail,
+        'pass_oauth_token' => $passOAuthToken
+    ]);
+    exit;
+}
+
 if ($action === 'query' || $action === 'scan_image') {
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
     $bookId = $input['book_id'] ?? null;
@@ -458,28 +566,21 @@ if ($action === 'query' || $action === 'scan_image') {
     }
 
     $activeBook = null;
-    $books = $bookService->getBooks();
+    $bookTitle = null;
+    $citations = [];
+
+    // The book is an extra contextual reference, loaded when selected by the user
     if (!empty($bookId)) {
+        $books = $bookService->getBooks();
         foreach ($books as $b) {
             if ($b['id'] == $bookId) {
                 $activeBook = $b;
+                $bookTitle = $activeBook['title'];
+                $citations = $bookService->getGroundedChunks($bookId, $query, 8);
                 break;
             }
         }
-    } else {
-        // If no book was explicitly attached via the UI '+' pill,
-        // auto-detect the best matching Student Textbook
-        $auto = $bookService->getBestStudentTextbookChunks($books, $query, 8);
-        if (!empty($auto['book']) && !empty($auto['citations'])) {
-            $activeBook = $auto['book'];
-            $bookId = $activeBook['id'];
-            $citations = $auto['citations'];
-            $bookTitle = $activeBook['title'];
-        }
     }
-
-    $bookTitle = $bookTitle ?? ($activeBook ? $activeBook['title'] : null);
-    $citations = $citations ?? ($activeBook ? $bookService->getGroundedChunks($bookId, $query, 8) : []);
 
     // Role 1: Photo Analyzer (strictly photo only, 720p cap for standard accounts)
     $scannedTranscription = null;
@@ -533,6 +634,7 @@ if ($action === 'query' || $action === 'scan_image') {
             'provider' => $finalProvider,
             'vision_provider' => $visionProvider,
             'citations' => $citations,
+            'tool_calls' => $result['tool_calls'] ?? [],
             'has_image' => !empty($image),
             'tier' => $tier,
             'quota' => [
@@ -561,6 +663,7 @@ if ($action === 'query' || $action === 'scan_image') {
         'provider' => $finalProvider,
         'vision_provider' => $visionProvider,
         'citations' => $citations,
+        'tool_calls' => $result['tool_calls'] ?? [],
         'has_image' => !empty($image),
         'tier' => $tier,
         'quota' => [
