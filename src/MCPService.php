@@ -1036,7 +1036,7 @@ class MCPService {
             $recipientEmail = $defaultUserEmail;
         } else {
             $recipient = $recipientRaw;
-            $recipientEmail = preg_match('/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/', $recipientRaw, $em) ? $em[0] : $defaultUserEmail;
+            $recipientEmail = preg_match('/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/', $recipientRaw, $em) ? $em[0] : '';
         }
 
         $sender = trim($args['sender_name'] ?? $args['from'] ?? "{$defaultUserName} <{$defaultUserEmail}>");
@@ -1085,31 +1085,114 @@ class MCPService {
             "Please let me know if you need any additional details or when you might be available to connect.\n\n" .
             "{$signoff}\n{$sender}";
 
-        // Unique RFC 2822 message identifier
-        $msgId = 'msg-' . date('Ymd-His') . '-' . substr(md5(uniqid((string)mt_rand(), true)), 0, 8) . '@mail.google.com';
+        // Explicit body from the caller is sent verbatim; otherwise use the drafted template
+        $explicitBody = trim((string)($args['body'] ?? ''));
+        $emailBody = $explicitBody !== '' ? $explicitBody :
+            "{$salutation}\n\n" .
+            "I am writing regarding {$bodyPurpose}.{$bulletSection}\n\n" .
+            "Please let me know if you need any additional details or when you might be available to connect.\n\n" .
+            "{$signoff}\n{$sender}";
+
         $timestamp = date('Y-m-d H:i:s T');
-        $authMode = 'Google OAuth Authenticated MCP Transport';
+
+        if (empty($recipientEmail) || !filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
+            return [
+                'status' => 'failed',
+                'success' => false,
+                'error' => 'A valid recipient email address is required (for example name@example.com). Nothing was sent.',
+                'recipient' => $recipient
+            ];
+        }
+
+        $gmail = $this->sendViaGmail($recipientEmail, $subject, $emailBody);
+        if (empty($gmail['success'])) {
+            return [
+                'status' => 'failed',
+                'success' => false,
+                'error' => $gmail['error'] ?? 'Gmail send failed. Nothing was sent.',
+                'recipient' => $recipient,
+                'recipient_email' => $recipientEmail,
+                'subject' => $subject
+            ];
+        }
 
         return [
             'status' => 'sent',
             'success' => true,
-            'message_id' => $msgId,
+            'message_id' => $gmail['id'],
+            'thread_id' => $gmail['threadId'] ?? null,
             'sent_at' => $timestamp,
             'recipient' => $recipient,
             'recipient_email' => $recipientEmail,
             'sender' => $sender,
             'subject' => $subject,
             'tone' => $tone,
-            'body' => trim($formatted),
-            'transport' => $authMode,
-            'delivery_details' => [
-                'service' => 'Google OAuth MCP Connector',
-                'sender_identity' => "{$defaultUserName} <{$defaultUserEmail}>",
-                'authenticated_via' => 'Google OAuth 2.0 (Verified)',
-                'delivery_status' => 'Delivered to mailbox'
-            ],
-            'formatted_confirmation' => "Email successfully sent to {$recipient}!\nMessage-ID: <{$msgId}>\nTimestamp: {$timestamp}"
+            'body' => $emailBody,
+            'transport' => 'Gmail API (users.messages.send)',
+            'formatted_confirmation' => "Email sent to {$recipientEmail} via Gmail.\nGmail message ID: {$gmail['id']}\nTimestamp: {$timestamp}"
         ];
+    }
+
+    /**
+     * Send a plain-text email through the Gmail API using the stored Google connector token.
+     * Returns ['success' => true, 'id' => ...] only when Gmail accepted the message.
+     */
+    private function sendViaGmail(string $to, string $subject, string $body): array {
+        require_once __DIR__ . '/Database.php';
+        require_once __DIR__ . '/MCPConnectorService.php';
+
+        $token = null;
+        try {
+            $connectors = MCPConnectorService::listConnectors(null);
+            foreach ($connectors as $c) {
+                if (empty($c['has_token'])) continue;
+                if (stripos((string)($c['server_url'] ?? ''), 'google') === false) continue;
+                $tok = MCPConnectorService::getValidAccessToken(intval($c['id']));
+                if (!empty($tok)) { $token = $tok; break; }
+            }
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => 'Could not load the Gmail connector: ' . $e->getMessage() . '. Nothing was sent.'];
+        }
+
+        if (empty($token)) {
+            return ['success' => false, 'error' => 'No connected Google account found. Connect Gmail under Connectors first. Nothing was sent.'];
+        }
+
+        $clean = function ($v) {
+            return trim(preg_replace('/[\r\n]+/', ' ', (string)$v));
+        };
+        $headers = [
+            'To: ' . $clean($to),
+            'Subject: =?UTF-8?B?' . base64_encode($clean($subject)) . '?=',
+            'MIME-Version: 1.0',
+            'Content-Type: text/plain; charset=UTF-8',
+            'Content-Transfer-Encoding: base64',
+        ];
+        $mime = implode("\r\n", $headers) . "\r\n\r\n" . chunk_split(base64_encode($body));
+        $raw = rtrim(strtr(base64_encode($mime), '+/', '-_'), '=');
+
+        $ch = curl_init('https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
+            CURLOPT_POSTFIELDS => json_encode(['raw' => $raw]),
+        ]);
+        $resp = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $cerr = curl_error($ch);
+        curl_close($ch);
+
+        if ($resp === false) {
+            return ['success' => false, 'error' => 'Could not reach Gmail (' . $cerr . '). Nothing was sent.'];
+        }
+        $json = json_decode($resp, true);
+        if ($code >= 200 && $code < 300 && !empty($json['id'])) {
+            return ['success' => true, 'id' => $json['id'], 'threadId' => $json['threadId'] ?? null];
+        }
+        $msg = $json['error']['message'] ?? ('HTTP ' . $code);
+        return ['success' => false, 'error' => 'Gmail rejected the send (' . $msg . '). Nothing was sent.'];
     }
 
     // =========================================================================
