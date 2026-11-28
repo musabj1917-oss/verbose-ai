@@ -1025,5 +1025,6 @@ if ($pdo) {
       })[m]);
     }
   </script>
+<div style="position:fixed;right:14px;bottom:8px;z-index:50;font:12px/1.4 system-ui,sans-serif;opacity:.75"><a href="/privacy" style="color:#9ca3af;margin-right:10px">Privacy</a><a href="/terms" style="color:#9ca3af">Terms</a></div>
 </body>
 </html>

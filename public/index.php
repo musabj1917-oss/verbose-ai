@@ -169,6 +169,16 @@ if ($uri === '/auth/google/callback') {
     }
 }
 
+// Legal pages (public)
+if ($uri === '/privacy' || $uri === '/privacy-policy') {
+    require __DIR__ . '/../templates/privacy.php';
+    exit;
+}
+if ($uri === '/terms' || $uri === '/terms-of-service') {
+    require __DIR__ . '/../templates/terms.php';
+    exit;
+}
+
 // Logout endpoint
 if ($uri === '/logout') {
     AuthService::clearSession();

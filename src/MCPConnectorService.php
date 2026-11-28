@@ -99,7 +99,7 @@ class MCPConnectorService {
         if (($probe['provider'] ?? '') === 'google') {
             $oauthMode = 'pre_registered';
             if (empty($scopes)) {
-                $scopes = $probe['default_scopes'] ?? 'openid email profile https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly';
+                $scopes = $probe['default_scopes'] ?? 'openid email profile https://www.googleapis.com/auth/gmail.send';
             }
         }
 

@@ -100,7 +100,7 @@ class MCPOAuthClient {
                     'https://www.googleapis.com/auth/gmail.readonly',
                     'https://www.googleapis.com/auth/gmail.modify'
                 ],
-                'default_scopes' => 'openid email profile https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly',
+                'default_scopes' => 'openid email profile https://www.googleapis.com/auth/gmail.send',
                 'redirect_uri' => self::getRedirectUri()
             ];
         }
