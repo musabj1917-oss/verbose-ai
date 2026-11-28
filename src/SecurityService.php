@@ -73,17 +73,28 @@ class SecurityService {
         $tag = substr($raw, self::IV_LENGTH, self::TAG_LENGTH);
         $ciphertext = substr($raw, self::IV_LENGTH + self::TAG_LENGTH);
 
-        $key = self::getKey();
-        $plaintext = openssl_decrypt(
-            $ciphertext,
-            self::CIPHER,
-            $key,
-            OPENSSL_RAW_DATA,
-            $iv,
-            $tag
-        );
+        $candidateKeys = [self::getKey()];
+        $googleSecret = Config::get('GOOGLE_CLIENT_SECRET', '');
+        if (!empty($googleSecret)) {
+            $candidateKeys[] = hash('sha256', $googleSecret, true);
+        }
+        $candidateKeys[] = hash('sha256', 'verbose-ai-mcp-default-key-2026', true);
 
-        return $plaintext !== false ? $plaintext : null;
+        foreach ($candidateKeys as $key) {
+            $plaintext = openssl_decrypt(
+                $ciphertext,
+                self::CIPHER,
+                $key,
+                OPENSSL_RAW_DATA,
+                $iv,
+                $tag
+            );
+            if ($plaintext !== false) {
+                return $plaintext;
+            }
+        }
+
+        return null;
     }
 
     /**

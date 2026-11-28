@@ -385,26 +385,35 @@ class MCPConnectorService {
         // If token expires within 60 seconds and refresh token is available, refresh it
         if (($expiresAt - $now) < 60 && !empty($row['refresh_token_enc'])) {
             $refreshToken = SecurityService::decrypt($row['refresh_token_enc']);
-            $clientId = SecurityService::decrypt($row['client_id_enc'] ?? null);
-            $clientSecret = SecurityService::decrypt($row['client_secret_enc'] ?? null);
+            if (!empty($refreshToken)) {
+                $clientId = SecurityService::decrypt($row['client_id_enc'] ?? null);
+                $clientSecret = SecurityService::decrypt($row['client_secret_enc'] ?? null);
 
-            $probe = MCPOAuthClient::probeServer($row['server_url']);
-            $connectorParam = [
-                'token_endpoint' => $probe['token_endpoint'] ?? 'https://oauth2.googleapis.com/token',
-                'client_id' => $clientId,
-                'client_secret' => $clientSecret
-            ];
+                if (empty($clientId) && stripos($row['server_url'], 'google') !== false) {
+                    $clientId = Config::get('GOOGLE_CLIENT_ID', '');
+                }
+                if (empty($clientSecret) && stripos($row['server_url'], 'google') !== false) {
+                    $clientSecret = Config::get('GOOGLE_CLIENT_SECRET', '');
+                }
 
-            $refRes = MCPOAuthClient::refreshToken($connectorParam, $refreshToken);
-            if ($refRes['success'] && !empty($refRes['access_token'])) {
-                $newAccessEnc = SecurityService::encrypt($refRes['access_token']);
-                $newRefreshEnc = !empty($refRes['refresh_token']) ? SecurityService::encrypt($refRes['refresh_token']) : $row['refresh_token_enc'];
-                $newExpiresAt = date('Y-m-d H:i:s', time() + ($refRes['expires_in'] ?? 3600));
+                $probe = MCPOAuthClient::probeServer($row['server_url']);
+                $connectorParam = [
+                    'token_endpoint' => $probe['token_endpoint'] ?? 'https://oauth2.googleapis.com/token',
+                    'client_id' => $clientId,
+                    'client_secret' => $clientSecret
+                ];
 
-                $upStmt = $pdo->prepare("UPDATE mcp_oauth_tokens SET access_token_enc = ?, refresh_token_enc = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
-                $upStmt->execute([$newAccessEnc, $newRefreshEnc, $newExpiresAt, $row['id']]);
+                $refRes = MCPOAuthClient::refreshToken($connectorParam, $refreshToken);
+                if ($refRes['success'] && !empty($refRes['access_token'])) {
+                    $newAccessEnc = SecurityService::encrypt($refRes['access_token']);
+                    $newRefreshEnc = !empty($refRes['refresh_token']) ? SecurityService::encrypt($refRes['refresh_token']) : $row['refresh_token_enc'];
+                    $newExpiresAt = date('Y-m-d H:i:s', time() + ($refRes['expires_in'] ?? 3600));
 
-                return $refRes['access_token'];
+                    $upStmt = $pdo->prepare("UPDATE mcp_oauth_tokens SET access_token_enc = ?, refresh_token_enc = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+                    $upStmt->execute([$newAccessEnc, $newRefreshEnc, $newExpiresAt, $row['id']]);
+
+                    return $refRes['access_token'];
+                }
             }
         }
 

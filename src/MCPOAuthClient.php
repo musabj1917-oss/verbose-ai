@@ -483,13 +483,17 @@ class MCPOAuthClient {
         $err = curl_error($ch);
         @curl_close($ch);
 
+        $json = !empty($raw) ? json_decode($raw, true) : null;
+        $tools = $json['result']['tools'] ?? [];
+        if (!empty($tools) && is_array($tools)) {
+            return ['success' => true, 'tools' => $tools];
+        }
+
         if ($err || $httpCode >= 400) {
             return ['success' => false, 'error' => $err ?: "HTTP {$httpCode}", 'tools' => []];
         }
 
-        $json = json_decode($raw, true);
-        $tools = $json['result']['tools'] ?? [];
-        return ['success' => true, 'tools' => is_array($tools) ? $tools : []];
+        return ['success' => true, 'tools' => []];
     }
 
     /**

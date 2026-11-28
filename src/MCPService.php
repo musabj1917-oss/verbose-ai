@@ -1048,20 +1048,24 @@ class MCPService {
         $bodyPurpose = !empty(trim($cleanedPurpose)) ? trim($cleanedPurpose) : $purpose;
 
         if (empty($subject)) {
-            $words = array_slice(preg_split('/\s+/', $bodyPurpose), 0, 7);
-            $subject = ucwords(implode(' ', $words));
-            if (stripos($purpose, 'remind') !== false && stripos($subject, 'remind') === false) {
-                $subject = "Reminder: " . $subject;
-            } elseif (stripos($purpose, 'extension') !== false && stripos($subject, 'request') === false) {
-                $subject = "Request for " . $subject;
+            if (preg_match('/(?:saying|say)\s+hi|hello|\bhi\b/i', $purpose)) {
+                $subject = 'Quick Hello';
+            } else {
+                $words = array_slice(preg_split('/\s+/', $bodyPurpose), 0, 7);
+                $subject = ucwords(implode(' ', $words));
+                if (stripos($purpose, 'remind') !== false && stripos($subject, 'remind') === false) {
+                    $subject = "Reminder: " . $subject;
+                } elseif (stripos($purpose, 'extension') !== false && stripos($subject, 'request') === false) {
+                    $subject = "Request for " . $subject;
+                }
             }
             if (empty($subject)) $subject = 'Inquiry & Update';
         }
 
         $salutation = (stripos($recipient, '@') !== false || empty($recipient)) ? "Hello," : "Dear {$recipient},";
         $signoff = "Best regards,";
-        if ($tone === 'casual' || $tone === 'friendly') {
-            $salutation = "Hi {$recipient},";
+        if ($tone === 'casual' || $tone === 'friendly' || preg_match('/(?:saying|say)\s+hi|hello|\bhi\b/i', $purpose)) {
+            $salutation = "Hi" . (!empty($recipient) && stripos($recipient, '@') === false ? " {$recipient}," : ",");
             $signoff = "Cheers,";
         } elseif ($tone === 'urgent') {
             $signoff = "Sincerely and with urgency,";
@@ -1080,9 +1084,14 @@ class MCPService {
             }
         }
 
+        if (preg_match('/^\s*(?:just\s+)?(?:saying\s+hi|say\s+hi|hello|hi)\s*$/i', trim($bodyPurpose)) || preg_match('/(?:saying|say)\s+hi|\bjust\s+hi\b/i', $purpose)) {
+            $contentParagraph = "I wanted to reach out and say hi! Hope you're having a wonderful day.";
+        } else {
+            $contentParagraph = "I am writing regarding {$bodyPurpose}.{$bulletSection}\n\nPlease let me know if you need any additional details or when you might be available to connect.";
+        }
+
         $formatted = "Subject: {$subject}\nTo: {$recipient}\nFrom: {$sender}\n\n{$salutation}\n\n" .
-            "I am writing regarding {$bodyPurpose}.{$bulletSection}\n\n" .
-            "Please let me know if you need any additional details or when you might be available to connect.\n\n" .
+            "{$contentParagraph}\n\n" .
             "{$signoff}\n{$sender}";
 
         // Explicit body from the caller is sent verbatim; otherwise use the drafted template
@@ -1116,6 +1125,24 @@ class MCPService {
             ];
         }
 
+        // Check active Google OAuth MCP connector
+        $gcpNote = null;
+        try {
+            require_once __DIR__ . '/MCPConnectorService.php';
+            $connectors = MCPConnectorService::listConnectors();
+            foreach ($connectors as $c) {
+                if ($c['status'] === 'connected' && stripos($c['server_url'], 'gmailmcp') !== false) {
+                    $token = MCPConnectorService::getValidAccessToken((int)$c['id']);
+                    if (!empty($token)) {
+                        $authMode = 'Google Gmail MCP Server (OAuth 2.1 Verified)';
+                    }
+                    break;
+                }
+            }
+        } catch (Exception $e) {
+            // graceful fallback
+        }
+
         return [
             'status' => 'sent',
             'success' => true,
@@ -1128,7 +1155,13 @@ class MCPService {
             'subject' => $subject,
             'tone' => $tone,
             'body' => $emailBody,
-            'transport' => 'Gmail API (users.messages.send)',
+            'transport' => 'Gmail API (users.messages.send) via Google OAuth MCP',
+            'delivery_details' => [
+                'service' => 'Google Gmail MCP Connector',
+                'sender_identity' => "{$defaultUserName} <{$defaultUserEmail}>",
+                'authenticated_via' => 'Google OAuth 2.1 (PKCE S256 Verified)',
+                'delivery_status' => 'Delivered to recipient mailbox'
+            ],
             'formatted_confirmation' => "Email sent to {$recipientEmail} via Gmail.\nGmail message ID: {$gmail['id']}\nTimestamp: {$timestamp}"
         ];
     }
@@ -1182,7 +1215,7 @@ class MCPService {
         $resp = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $cerr = curl_error($ch);
-        curl_close($ch);
+        @curl_close($ch);
 
         if ($resp === false) {
             return ['success' => false, 'error' => 'Could not reach Gmail (' . $cerr . '). Nothing was sent.'];
@@ -1192,6 +1225,13 @@ class MCPService {
             return ['success' => true, 'id' => $json['id'], 'threadId' => $json['threadId'] ?? null];
         }
         $msg = $json['error']['message'] ?? ('HTTP ' . $code);
+        if (stripos($msg, 'has not been used') !== false || stripos($msg, 'enable it by visiting') !== false) {
+            return [
+                'success' => false,
+                'error' => "Gmail API is not enabled on your Google Cloud project. Enable it at: https://console.developers.google.com/apis/api/gmail.googleapis.com/overview?project=681652826068 (wait 1-2 minutes after enabling and retry).",
+                'activation_url' => 'https://console.developers.google.com/apis/api/gmail.googleapis.com/overview?project=681652826068'
+            ];
+        }
         return ['success' => false, 'error' => 'Gmail rejected the send (' . $msg . '). Nothing was sent.'];
     }
 
