@@ -69,11 +69,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 1. Studio Greeting & Starter Prompt Cards
   function initStudioGreeting() {
-    // If running in native Android app, add class to body and enable native features
-    if (window.AndroidBridge && typeof window.AndroidBridge.isNativeApp === 'function' && window.AndroidBridge.isNativeApp()) {
-      document.body.classList.add('is-native-android');
-    }
-
     // Attach click listeners to starter prompt cards
     document.querySelectorAll('.starter-prompt-card').forEach(card => {
       card.addEventListener('click', () => {
@@ -84,8 +79,8 @@ document.addEventListener('DOMContentLoaded', () => {
           updateSendButtonState();
           promptInput.focus();
           window.SFX?.playKeyboardTick();
-          if (window.AndroidBridge && window.AndroidBridge.vibrate) {
-            window.AndroidBridge.vibrate(15);
+          if (typeof navigator !== 'undefined' && navigator.vibrate) {
+            navigator.vibrate(15);
           }
         }
       });
@@ -200,8 +195,8 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (tier === 'medium') window.SFX?.playBlip(660, 0.04);
         else window.SFX?.playBlip(520, 0.03);
 
-        if (window.AndroidBridge && window.AndroidBridge.vibrate) {
-          window.AndroidBridge.vibrate(18);
+        if (typeof navigator !== 'undefined' && navigator.vibrate) {
+          navigator.vibrate(18);
         }
 
         try {
@@ -902,9 +897,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (attachedImagePill) attachedImagePill.style.display = 'inline-flex';
         window.SFX?.playBlip(880, 0.05);
-        if (window.AndroidBridge && window.AndroidBridge.showToast) {
-          window.AndroidBridge.showToast('Book photo attached for analysis');
-        }
         updateSendButtonState();
         promptInput?.focus();
       };
@@ -1024,6 +1016,12 @@ document.addEventListener('DOMContentLoaded', () => {
     attachedBookLabel.textContent = `Book: ${book.title}`;
     attachedBookPill.style.display = 'inline-flex';
     window.SFX?.playBlip(840, 0.05);
+    if (window.VerboseTracker && book) {
+      window.VerboseTracker.track('book_open', {
+        book_id: book.id,
+        title_length: (book.title || '').length
+      });
+    }
   }
 
   btnRemoveBook?.addEventListener('click', (e) => {
@@ -1188,8 +1186,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (attachedImageThumb) attachedImageThumb.src = '';
 
     window.SFX?.playSend();
-    if (window.AndroidBridge && window.AndroidBridge.vibrate) {
-      window.AndroidBridge.vibrate(25);
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate(25);
     }
 
     const displayTitle = text || 'Scanned Document';
@@ -1224,6 +1222,14 @@ document.addEventListener('DOMContentLoaded', () => {
     session.messages.push({ role: 'user', content: userMessageText, bookTitle, image });
     saveSessions();
     scrollCanvasToBottom();
+
+    if (window.VerboseTracker) {
+      window.VerboseTracker.track('question_asked', {
+        mode: 'ask',
+        book_id: state.selectedBook ? state.selectedBook.id : null,
+        text_length: userMessageText.length
+      });
+    }
 
     // Render Inline Thinking Orb Contemplation Row
     const aiRow = document.createElement('div');
@@ -1336,6 +1342,26 @@ document.addEventListener('DOMContentLoaded', () => {
       if (toolCalls && toolCalls.length > 0) {
         const tcContainer = createToolCallsContainer(toolCalls);
         if (tcContainer) aiRow.insertBefore(tcContainer, aiBubble);
+
+        if (window.VerboseTracker) {
+          toolCalls.forEach(tc => {
+            window.VerboseTracker.track('tool_used', {
+              tool: tc.tool || 'unknown',
+              success: !tc.error
+            });
+            if (tc.tool === 'create_flashcards') {
+              window.VerboseTracker.track('flashcards_created', {
+                book_id: state.selectedBook ? state.selectedBook.id : null,
+                count: Array.isArray(tc.result?.flashcards) ? tc.result.flashcards.length : 0
+              });
+            } else if (tc.tool === 'create_test') {
+              window.VerboseTracker.track('quiz_created', {
+                book_id: state.selectedBook ? state.selectedBook.id : null,
+                count: Array.isArray(tc.result?.questions) ? tc.result.questions.length : 0
+              });
+            }
+          });
+        }
       }
 
       // Write out the complete response line-by-line like ChatGPT and Claude
@@ -1368,6 +1394,12 @@ document.addEventListener('DOMContentLoaded', () => {
       saveSessions();
 
     } catch (err) {
+      if (window.VerboseTracker) {
+        window.VerboseTracker.track('error', {
+          component: 'chat_query',
+          error_code: 'CLIENT_QUERY_FAILED'
+        });
+      }
       inlineOrb?.destroy();
       contemplationBadge.style.display = 'none';
       aiBubble.textContent = 'Error contacting Verbose AI server. Please verify your connection.';

@@ -570,6 +570,10 @@ GOOGLE_REDIRECT_URI=http://localhost:8080/auth/google/callback</div>
           window.SFX?.playReplyChime();
           const user = data.user || { email };
           localStorage.setItem('verbose_user', JSON.stringify(user));
+          if (window.VerboseTracker) {
+            window.VerboseTracker.track('login', { method: 'local' });
+            window.VerboseTracker.flush();
+          }
           window.location.href = '/app';
         } else {
           window.SFX?.playBlip(320, 0.08);
@@ -579,13 +583,14 @@ GOOGLE_REDIRECT_URI=http://localhost:8080/auth/google/callback</div>
         }
       })
       .catch(() => {
-        // Offline fallback - set session client-side
-        document.cookie = "verbose_session=" + encodeURIComponent(email) + "; path=/; max-age=2592000; SameSite=Lax";
-        localStorage.setItem('verbose_user', JSON.stringify({ email }));
-        window.location.href = '/app';
+        window.SFX?.playBlip(320, 0.08);
+        showError('Unable to connect to authentication server. Please check your network.');
+        btnSubmit.disabled = false;
+        btnSubmit.textContent = mode === 'signin' ? 'Sign In' : 'Create Account';
       });
     }
   </script>
+  <script src="/js/tracker.js"></script>
 <div style="position:fixed;right:14px;bottom:8px;z-index:50;font:12px/1.4 system-ui,sans-serif;opacity:.75"><a href="/privacy" style="color:#9ca3af;margin-right:10px">Privacy</a><a href="/terms" style="color:#9ca3af">Terms</a></div>
 </body>
 </html>

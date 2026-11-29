@@ -4,13 +4,23 @@
  * Brutalist Monochromatic Edition with pgvector Embeddings & Chunk Inspector
  */
 
-if (empty($_COOKIE['verbose_session'])) {
+require_once __DIR__ . '/../src/AuthService.php';
+require_once __DIR__ . '/../src/Database.php';
+require_once __DIR__ . '/../src/Config.php';
+
+$verifiedUser = AuthService::getCurrentUser();
+if (!$verifiedUser) {
     header('Location: /login');
     exit;
 }
 
-require_once __DIR__ . '/../src/Database.php';
-require_once __DIR__ . '/../src/Config.php';
+if (!AuthService::isAdmin($verifiedUser)) {
+    http_response_code(403);
+    echo "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>403 Forbidden - Verbose AI</title><style>body{background:#000;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;box-sizing:border-box;}div{text-align:center;max-width:480px;border:1px solid #333;padding:40px 24px;border-radius:6px;background:#0d0d0d;}h1{font-size:20px;font-weight:700;margin:0 0 12px 0;letter-spacing:-0.02em;color:#ff4444;}p{color:#888;font-size:13px;line-height:1.6;margin:0 0 24px 0;}a{display:inline-block;padding:8px 16px;background:#fff;color:#000;text-decoration:none;font-size:12px;font-weight:600;border-radius:4px;}</style></head><body><div><h1>[403] ACCESS DENIED</h1><p>Account <strong>" . htmlspecialchars($verifiedUser) . "</strong> is not authorized to access the Verbose AI administrative panel. Only designated administrator emails (ADMIN_EMAILS) are permitted.</p><a href='/'>Return to Verbose AI</a></div></body></html>";
+    exit;
+}
+
+$currentUser = htmlspecialchars($verifiedUser);
 
 $pdo = Database::getConnection();
 $books = [];
@@ -34,7 +44,6 @@ if ($pdo) {
 }
 
 $vectorPct = $totalChunks > 0 ? round(($embeddedChunks / $totalChunks) * 100, 1) : 100.0;
-$currentUser = htmlspecialchars($_COOKIE['verbose_session'] ?? 'Admin');
 $geminiConfigured = !empty(Config::get('GEMINI_API_KEY'));
 $groqConfigured = !empty(Config::get('GROQ_API_KEY'));
 $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
@@ -239,6 +248,101 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
 
     .progress-fill {
       height: 100%;
+      background: #ffffff;
+      border-radius: 2px;
+      transition: width 0.3s ease;
+    }
+
+    /* AI Overview & Usage Dashboard Specific Styles */
+    .quota-track {
+      width: 100%;
+      height: 6px;
+      background: #18181b;
+      border: 1px solid #27272a;
+      border-radius: 3px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .quota-bar {
+      height: 100%;
+      background: #ffffff;
+      border-radius: 3px;
+      transition: width 0.3s ease;
+    }
+    .quota-bar.warning { background: #f59e0b; }
+    .quota-bar.danger { background: #ef4444; }
+
+    .waterfall-tier-card {
+      background: var(--admin-card-bg);
+      border: 1px solid var(--admin-border);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      margin-bottom: 14px;
+    }
+    .waterfall-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .waterfall-chain-flow {
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+    }
+    .waterfall-step-card {
+      flex: 1 1 200px;
+      min-width: 190px;
+      background: #0d0d12;
+      border: 1px solid var(--admin-border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      position: relative;
+    }
+    .waterfall-step-card.active-step {
+      border-color: #38bdf8;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.15);
+    }
+    .waterfall-step-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+    }
+    .waterfall-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #52525b;
+      font-size: 1.1rem;
+      flex-shrink: 0;
+      padding: 0 2px;
+    }
+
+    .funnel-container {
+      display: flex;
+      gap: 12px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .funnel-step {
+      flex: 1 1 180px;
+      background: #0d0d12;
+      border: 1px solid var(--admin-border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
       background: #ffffff;
       transition: width 0.4s ease;
     }
@@ -828,6 +932,23 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         </svg>
         <span>[03] AI &amp; Vector Diagnostics</span>
       </button>
+
+      <button class="admin-tab-btn" data-tab="tab-ai-overview" onclick="switchAdminTab('tab-ai-overview')">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>[04] AI Overview &amp; Cascade</span>
+      </button>
+
+      <button class="admin-tab-btn" data-tab="tab-usage" onclick="switchAdminTab('tab-usage')">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 20V10"></path>
+          <path d="M12 20V4"></path>
+          <path d="M6 20v-6"></path>
+        </svg>
+        <span>[05] Usage &amp; Telemetry</span>
+      </button>
     </nav>
 
     <!-- TAB 1: Library & Chunks Inventory -->
@@ -1098,6 +1219,228 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       </div>
     </div>
 
+    <!-- TAB 4: AI Overview & Waterfall Cascade -->
+    <div id="tab-ai-overview" class="admin-tab-pane">
+      <div class="admin-panel-card">
+        <div class="admin-panel-header">
+          <div class="admin-panel-titles">
+            <h2 class="admin-panel-title">AI Provider Telemetry, Quotas &amp; Waterfall</h2>
+            <p class="admin-panel-desc">Real-time model cluster metrics across Groq, OpenRouter, and Gemini. Live rate limits, fallthrough cascaded steps, and system reliability logs.</p>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button class="btn-admin-action" onclick="loadAIOverview(true)">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+              <span>Refresh Metrics</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Section A: Provider Usage & Quota Limits -->
+        <div style="margin-bottom: 24px;">
+          <div style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.08em; margin-bottom: 12px;">
+            [A] Provider Usage &amp; Rate Limits (Today / 7d / 30d)
+          </div>
+          <div class="admin-kpi-grid" id="ai-overview-provider-grid">
+            <div class="admin-kpi-card" style="padding: 20px; text-align: center; color: var(--text-dim); font-family: var(--font-mono); font-size: 0.75rem;">
+              Loading AI provider telemetry...
+            </div>
+          </div>
+        </div>
+
+        <!-- Section B: Waterfall Fallback Chain -->
+        <div style="margin-bottom: 24px;">
+          <div style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.08em; margin-bottom: 12px;">
+            [B] Unified Waterfall Fallback Cascade
+          </div>
+          <div id="ai-overview-waterfall-container">
+            <!-- Rendered dynamically -->
+          </div>
+        </div>
+
+        <!-- Section C: Issues Log & AI Diagnostic Summary -->
+        <div>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+            <div style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.08em;">
+              [C] User Reliability &amp; System Issues
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <select id="ai-summary-time-range" class="btn-admin-action" style="background: #141414; padding: 5px 10px;">
+                <option value="24h">Last 24 Hours</option>
+                <option value="7d">Last 7 Days</option>
+              </select>
+              <button class="btn-admin-action" style="background: #ffffff; color: #000000; font-weight: 600;" onclick="triggerAISummary()">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
+                <span>Generate AI Diagnostic Summary</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- AI Diagnostic Summary Output Box -->
+          <div id="ai-summary-box" style="display: none; background: #0a0a0f; border: 1px solid #27272a; border-radius: var(--radius-sm); padding: 18px 20px; margin-bottom: 20px; font-size: 0.82rem; line-height: 1.6;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid #1f1f23; padding-bottom: 8px;">
+              <span style="font-family: var(--font-mono); font-size: 0.7rem; color: #38bdf8; text-transform: uppercase; font-weight: 600;">Executive Diagnostic Report</span>
+              <span id="ai-summary-timestamp" style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);"></span>
+            </div>
+            <div id="ai-summary-content" style="color: #e4e4e7;"></div>
+          </div>
+
+          <!-- Grouped Issues & Problem Users Split -->
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px;">
+            <!-- Grouped Issues Table -->
+            <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
+              <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px; display: flex; justify-content: space-between;">
+                <span>Grouped Incidents by Cause</span>
+                <span id="issues-count-badge" style="color: #f87171;">0 incidents</span>
+              </div>
+              <div class="admin-table-wrap" style="max-height: 280px; overflow-y: auto;">
+                <table class="admin-table" style="font-size: 0.72rem;">
+                  <thead>
+                    <tr>
+                      <th>Cause / Code</th>
+                      <th>Count</th>
+                      <th>Users</th>
+                      <th>Last Seen</th>
+                    </tr>
+                  </thead>
+                  <tbody id="issues-grouped-tbody">
+                    <tr><td colspan="4" style="text-align: center; color: var(--text-dim);">No recent incidents logged.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Affected Users Table -->
+            <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
+              <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
+                Affected User Accounts
+              </div>
+              <div class="admin-table-wrap" style="max-height: 280px; overflow-y: auto;">
+                <table class="admin-table" style="font-size: 0.72rem;">
+                  <thead>
+                    <tr>
+                      <th>User ID</th>
+                      <th>Failures</th>
+                      <th>Last Error</th>
+                      <th>Last Seen</th>
+                    </tr>
+                  </thead>
+                  <tbody id="issues-users-tbody">
+                    <tr><td colspan="4" style="text-align: center; color: var(--text-dim);">No affected users found.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- TAB 5: Usage & Telemetry -->
+    <div id="tab-usage" class="admin-tab-pane">
+      <div class="admin-panel-card">
+        <div class="admin-panel-header">
+          <div class="admin-panel-titles">
+            <h2 class="admin-panel-title">Audience Telemetry, Conversion Funnel &amp; Engagement</h2>
+            <p class="admin-panel-desc">Consent-based usage metrics collected via first-party pseudonymous VID. Strict privacy guarantee: zero message text or private book content stored.</p>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button class="btn-admin-action" onclick="loadUsageAnalytics(true)">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+              <span>Refresh Analytics</span>
+            </button>
+            <button class="btn-admin-action btn-row-delete" onclick="executePurgeAnalytics()">
+              <span>Purge &gt; 180 Days</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Audience KPIs (DAU / WAU / MAU / Sessions) -->
+        <div class="admin-kpi-grid" id="usage-kpi-grid" style="margin-bottom: 24px;">
+          <!-- Rendered dynamically -->
+        </div>
+
+        <!-- Conversion Funnel -->
+        <div style="margin-bottom: 24px;">
+          <div style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.08em; margin-bottom: 8px;">
+            Conversion Funnel (Visit &rarr; Sign In &rarr; First Inquiry)
+          </div>
+          <div class="funnel-container" id="usage-funnel-container">
+            <!-- Rendered dynamically -->
+          </div>
+        </div>
+
+        <!-- Features & Top Books Split -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 24px;">
+          <!-- Top Features -->
+          <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
+            <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
+              Top Features &amp; Actions (Last 30 Days)
+            </div>
+            <div id="usage-features-list" style="display: flex; flex-direction: column; gap: 8px;">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+
+          <!-- Top Books -->
+          <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
+            <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
+              Most Consulted Book Volumes
+            </div>
+            <div class="admin-table-wrap" style="max-height: 250px; overflow-y: auto;">
+              <table class="admin-table" style="font-size: 0.72rem;">
+                <thead>
+                  <tr>
+                    <th>Volume Title</th>
+                    <th>Inquiries</th>
+                    <th>Opens</th>
+                  </tr>
+                </thead>
+                <tbody id="usage-top-books-tbody">
+                  <tr><td colspan="3" style="text-align: center; color: var(--text-dim);">No book consultations recorded.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Retention & Timeline -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px;">
+          <!-- Retention Rates -->
+          <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
+            <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
+              Returning Visitor Retention
+            </div>
+            <div id="usage-retention-container" style="display: flex; flex-direction: column; gap: 10px;">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+
+          <!-- Recent Activity Timeline -->
+          <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
+            <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
+              Live Pseudonymous Event Feed
+            </div>
+            <div class="admin-table-wrap" style="max-height: 250px; overflow-y: auto;">
+              <table class="admin-table" style="font-size: 0.7rem;">
+                <thead>
+                  <tr>
+                    <th>Event</th>
+                    <th>VID / User</th>
+                    <th>Time</th>
+                  </tr>
+                </thead>
+                <tbody id="usage-timeline-tbody">
+                  <tr><td colspan="3" style="text-align: center; color: var(--text-dim);">Loading event stream...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
   </div>
 
   <!-- Modal 1: Chunk Inspector Drawer -->
@@ -1158,6 +1501,11 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       document.querySelectorAll('.admin-tab-pane').forEach(pane => {
         pane.classList.toggle('active', pane.id === tabId);
       });
+      if (tabId === 'tab-ai-overview') {
+        loadAIOverview();
+      } else if (tabId === 'tab-usage') {
+        loadUsageAnalytics();
+      }
     }
 
     // Filter Table
@@ -1487,6 +1835,471 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
+    }
+
+    function formatMarkdown(str) {
+      if (!str) return '';
+      let html = escapeHtml(str);
+      html = html.replace(/### (.*?)\n/g, '<h4 style="color:#ffffff; margin:10px 0 4px 0; font-size:0.88rem;">$1</h4>');
+      html = html.replace(/#### (.*?)\n/g, '<h5 style="color:#38bdf8; margin:8px 0 4px 0; font-size:0.8rem;">$1</h5>');
+      html = html.replace(/\*\*(.*?)\*\*/g, '<strong style="color:#ffffff;">$1</strong>');
+      html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
+      html = html.replace(/`([^`]+)`/g, '<code style="background:#18181b; padding:1px 5px; border-radius:3px; font-family:var(--font-mono); font-size:0.75rem;">$1</code>');
+      html = html.replace(/• (.*?)\n/g, '<div style="margin-left:12px; margin-bottom:3px;">&bull; $1</div>');
+      html = html.replace(/\n\n/g, '<br><br>');
+      return html;
+    }
+
+    // =========================================================================
+    // AI Overview & Reliability Telemetry
+    // =========================================================================
+    let aiOverviewLoaded = false;
+    let usageAnalyticsLoaded = false;
+
+    async function loadAIOverview(force = false) {
+      if (aiOverviewLoaded && !force) return;
+      const grid = document.getElementById('ai-overview-provider-grid');
+      const wfContainer = document.getElementById('ai-overview-waterfall-container');
+
+      try {
+        const res = await fetch('/api.php?action=admin_ai_overview');
+        const data = await res.json();
+        if (!data.success) {
+          grid.innerHTML = `<div class="admin-kpi-card" style="color: #f87171;">Failed to load AI overview: ${escapeHtml(data.error || 'Server error')}</div>`;
+          return;
+        }
+
+        aiOverviewLoaded = true;
+        const u = data.usage || {};
+        const q = data.quotas || {};
+
+        // 1. Render Provider Grid (Groq, OpenRouter, Gemini, Combined)
+        const groqQuota = q.groq || {};
+        const orQuota = q.openrouter || {};
+        const gemQuota = q.gemini || {};
+
+        const groqRemReq = groqQuota.remaining_requests !== null && groqQuota.remaining_requests !== undefined ? Number(groqQuota.remaining_requests).toLocaleString() : 'Active (LPUs)';
+        const groqLimitReq = groqQuota.limit_requests ? Number(groqQuota.limit_requests).toLocaleString() : 'Active';
+        const groqPct = (groqQuota.limit_requests && groqQuota.remaining_requests) 
+          ? Math.max(0, Math.min(100, Math.round((1 - (groqQuota.remaining_requests / groqQuota.limit_requests)) * 100))) 
+          : 5;
+
+        const orUsage = orQuota.usage ? '$' + Number(orQuota.usage).toFixed(2) : '$0.00';
+        const orLimit = orQuota.limit ? '$' + Number(orQuota.limit).toFixed(2) : 'Active';
+        const orPct = (orQuota.limit && orQuota.usage) 
+          ? Math.max(0, Math.min(100, Math.round((orQuota.usage / orQuota.limit) * 100))) 
+          : 10;
+
+        const gemLimit = gemQuota.limit_requests || 1500;
+        const gemUsed = gemQuota.used_requests || 0;
+        const gemRem = gemQuota.remaining_requests !== undefined ? gemQuota.remaining_requests : Math.max(0, gemLimit - gemUsed);
+        const gemPct = Math.max(0, Math.min(100, Math.round((gemUsed / gemLimit) * 100)));
+
+        grid.innerHTML = `
+          <!-- Groq -->
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">
+              <span>Groq LPUs (Fast)</span>
+              <span class="status-pill status-ready" style="font-size: 0.6rem;">Ultra-Fast</span>
+            </div>
+            <div class="admin-kpi-value">${(u.groq?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">req today</span></div>
+            <div class="admin-kpi-sub">
+              <div>Tokens: ${(u.groq?.tokens_today || 0).toLocaleString()} today &bull; ${(u.groq?.tokens_7d || 0).toLocaleString()} (7d)</div>
+              <div>Requests 7d: ${(u.groq?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.groq?.requests_30d || 0).toLocaleString()}</div>
+              <div>429 Limits: <strong style="color: ${u.groq?.status_429_7d > 0 ? '#f87171' : 'var(--text-main)'};">${u.groq?.status_429_7d || 0}</strong> &bull; Avg Latency: ${u.groq?.avg_latency_ms || 0}ms</div>
+              <div style="margin-top: 8px;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.68rem; font-family: var(--font-mono);">
+                  <span>Remaining: ${groqRemReq} req</span>
+                  <span>Limit: ${groqLimitReq}</span>
+                </div>
+                <div class="quota-track"><div class="quota-bar ${groqPct > 80 ? 'danger' : ''}" style="width: ${groqPct}%;"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- OpenRouter -->
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">
+              <span>OpenRouter (Frontier)</span>
+              <span class="status-pill status-ready" style="font-size: 0.6rem;">DeepSeek R1 / Llama 70B</span>
+            </div>
+            <div class="admin-kpi-value">${(u.openrouter?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">req today</span></div>
+            <div class="admin-kpi-sub">
+              <div>Tokens: ${(u.openrouter?.tokens_today || 0).toLocaleString()} today &bull; ${(u.openrouter?.tokens_7d || 0).toLocaleString()} (7d)</div>
+              <div>Requests 7d: ${(u.openrouter?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.openrouter?.requests_30d || 0).toLocaleString()}</div>
+              <div>429 Limits: <strong style="color: ${u.openrouter?.status_429_7d > 0 ? '#f87171' : 'var(--text-main)'};">${u.openrouter?.status_429_7d || 0}</strong> &bull; Avg Latency: ${u.openrouter?.avg_latency_ms || 0}ms</div>
+              <div style="margin-top: 8px;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.68rem; font-family: var(--font-mono);">
+                  <span>Usage: ${orUsage}</span>
+                  <span>Limit: ${orLimit}</span>
+                </div>
+                <div class="quota-track"><div class="quota-bar ${orPct > 80 ? 'danger' : ''}" style="width: ${orPct}%;"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Gemini -->
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">
+              <span>Google Gemini</span>
+              <span class="status-pill status-ready" style="font-size: 0.6rem;">Flash &amp; Lite</span>
+            </div>
+            <div class="admin-kpi-value">${(u.gemini?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">req today</span></div>
+            <div class="admin-kpi-sub">
+              <div>Tokens: ${(u.gemini?.tokens_today || 0).toLocaleString()} today &bull; ${(u.gemini?.tokens_7d || 0).toLocaleString()} (7d)</div>
+              <div>Requests 7d: ${(u.gemini?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.gemini?.requests_30d || 0).toLocaleString()}</div>
+              <div>429 Limits: <strong style="color: ${u.gemini?.status_429_7d > 0 ? '#f87171' : 'var(--text-main)'};">${u.gemini?.status_429_7d || 0}</strong> &bull; Avg Latency: ${u.gemini?.avg_latency_ms || 0}ms</div>
+              <div style="margin-top: 8px;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.68rem; font-family: var(--font-mono);">
+                  <span>Daily Quota: ${gemRem} remaining</span>
+                  <span>Cap: ${gemLimit} req/day</span>
+                </div>
+                <div class="quota-track"><div class="quota-bar ${gemPct > 80 ? 'danger' : ''}" style="width: ${gemPct}%;"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Combined Total -->
+          <div class="admin-kpi-card" style="border-color: #38bdf8;">
+            <div class="admin-kpi-label">
+              <span style="color: #38bdf8;">All-Provider Total</span>
+              <span class="status-pill status-ready" style="font-size: 0.6rem; border-color: #38bdf8; color: #38bdf8;">Combined</span>
+            </div>
+            <div class="admin-kpi-value">${(u.combined?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">req today</span></div>
+            <div class="admin-kpi-sub">
+              <div>Tokens Today: <strong>${(u.combined?.tokens_today || 0).toLocaleString()}</strong> &bull; 7d: ${(u.combined?.tokens_7d || 0).toLocaleString()}</div>
+              <div>Total Requests 7d: ${(u.combined?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.combined?.requests_30d || 0).toLocaleString()}</div>
+              <div>Errors 7d: ${(u.combined?.errors_7d || 0).toLocaleString()} &bull; 429 Count: ${(u.combined?.status_429_7d || 0).toLocaleString()}</div>
+              <div style="margin-top: 8px;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.68rem; font-family: var(--font-mono); color: var(--text-dim);">
+                  <span>Overall Health</span>
+                  <span>${u.combined?.errors_7d > 0 ? 'Degraded Fallbacks' : '100% Cascade Operational'}</span>
+                </div>
+                <div class="quota-track"><div class="quota-bar" style="width: 100%; background: #38bdf8;"></div></div>
+              </div>
+            </div>
+          </div>
+        `;
+
+        // 2. Render Waterfall Cascades (Pro, Med, Light)
+        const wf = data.waterfall || {};
+        let wfHtml = '';
+        const tierLabels = {
+          'pro': { name: 'Verbose Pro Cluster', burn: '25 credits/turn', desc: 'Highest intelligence contemplative reasoning' },
+          'medium': { name: 'Verbose Medium Cluster', burn: '5 credits/turn', desc: 'Balanced intelligence & fast throughput' },
+          'light': { name: 'Verbose Light Cluster', burn: '1 credit/turn', desc: 'Instant inference & low latency' }
+        };
+
+        for (const [tierKey, steps] of Object.entries(wf)) {
+          const tInfo = tierLabels[tierKey] || { name: tierKey, burn: '', desc: '' };
+          let stepsHtml = '';
+          (steps || []).forEach((step, idx) => {
+            const modelsList = (step.models || []).map(m => `<span style="display: inline-block; background: #1c1c24; padding: 2px 6px; border-radius: 4px; font-size: 0.64rem; margin: 1px;">${escapeHtml(m)}</span>`).join(' ');
+            stepsHtml += `
+              <div class="waterfall-step-card ${idx === 0 ? 'active-step' : ''}">
+                <div class="waterfall-step-header">
+                  <span style="color: ${idx === 0 ? '#38bdf8' : '#a1a1aa'}; font-weight: 600;">Step ${step.step}: ${step.provider.toUpperCase()}</span>
+                  <span style="color: var(--text-dim);">${step.avg_latency_ms}ms</span>
+                </div>
+                <div style="margin: 4px 0;">${modelsList}</div>
+                <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim); display: flex; flex-direction: column; gap: 2px;">
+                  <div>Attempts (7d): <strong style="color: #ffffff;">${step.attempts}</strong> &bull; Success: <strong style="color: #34d399;">${step.success}</strong></div>
+                  <div>Fails: <strong style="color: ${step.fails > 0 ? '#f87171' : 'var(--text-dim)'};">${step.fails}</strong> &bull; 429s: <strong style="color: ${step.c429 > 0 ? '#f87171' : 'var(--text-dim)'};">${step.c429}</strong></div>
+                  ${step.last_error ? `<div style="color: #f87171; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Last Err: ${escapeHtml(step.last_error)}</div>` : ''}
+                </div>
+              </div>
+            `;
+            if (idx < steps.length - 1) {
+              stepsHtml += `<div class="waterfall-arrow" title="Fallthrough on failure">&rarr;</div>`;
+            }
+          });
+
+          // Append local grounding terminal step
+          stepsHtml += `
+            <div class="waterfall-arrow">&rarr;</div>
+            <div class="waterfall-step-card" style="border-style: dashed;">
+              <div class="waterfall-step-header">
+                <span style="color: #a1a1aa; font-weight: 600;">Fallback: Local Synthesizer</span>
+                <span style="color: #34d399;">0ms</span>
+              </div>
+              <div style="font-size: 0.68rem; color: var(--text-dim); margin-top: 4px;">
+                Zero-hallucination semantic excerpt extraction directly from verified textbook chunks.
+              </div>
+            </div>
+          `;
+
+          wfHtml += `
+            <div class="waterfall-tier-card">
+              <div class="waterfall-header">
+                <div>
+                  <strong style="color: #ffffff; font-size: 0.88rem;">${tInfo.name}</strong>
+                  <span style="color: var(--text-dim); font-size: 0.75rem; margin-left: 8px;">${tInfo.desc}</span>
+                </div>
+                <span class="status-pill status-ready" style="font-size: 0.62rem;">${tInfo.burn}</span>
+              </div>
+              <div class="waterfall-chain-flow">${stepsHtml}</div>
+            </div>
+          `;
+        }
+
+        wfContainer.innerHTML = wfHtml;
+
+        // 3. Render Issues & Problem Users
+        const iss = data.issues || {};
+        document.getElementById('issues-count-badge').textContent = `${iss.today_count || 0} today / ${iss.seven_days_count || 0} (7d)`;
+
+        const groupedTbody = document.getElementById('issues-grouped-tbody');
+        if (iss.grouped && iss.grouped.length > 0) {
+          groupedTbody.innerHTML = iss.grouped.map(g => `
+            <tr>
+              <td>
+                <div style="font-weight: 600; color: #ffffff;">${escapeHtml(g.type)}</div>
+                <div style="font-family: var(--font-mono); font-size: 0.65rem; color: #a1a1aa;">${escapeHtml(g.short_error_code)}</div>
+              </td>
+              <td><strong style="color: #f87171;">${g.count}</strong></td>
+              <td>${g.affected_users_count || 0} user(s)</td>
+              <td style="color: var(--text-dim);">${(g.last_seen || '').slice(0, 16)}</td>
+            </tr>
+          `).join('');
+        } else {
+          groupedTbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-dim); padding: 20px;">All systems nominal &bull; 0 logged incidents in last 7 days</td></tr>`;
+        }
+
+        const usersTbody = document.getElementById('issues-users-tbody');
+        if (iss.problem_users && iss.problem_users.length > 0) {
+          usersTbody.innerHTML = iss.problem_users.map(u => `
+            <tr>
+              <td><span style="font-family: var(--font-mono); color: #38bdf8;">User #${u.user_id}</span></td>
+              <td><strong style="color: #f87171;">${u.issue_count}</strong></td>
+              <td><span style="font-size: 0.65rem; background: #1c1c24; padding: 2px 6px; border-radius: 4px;">${escapeHtml(u.last_type || 'error')}</span></td>
+              <td style="color: var(--text-dim);">${(u.last_seen || '').slice(0, 16)}</td>
+            </tr>
+          `).join('');
+        } else {
+          usersTbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-dim); padding: 20px;">Zero user accounts experiencing repeated errors.</td></tr>`;
+        }
+
+      } catch (err) {
+        grid.innerHTML = `<div class="admin-kpi-card" style="color: #f87171;">Network error loading AI overview.</div>`;
+      }
+    }
+
+    async function triggerAISummary() {
+      const range = document.getElementById('ai-summary-time-range').value;
+      const box = document.getElementById('ai-summary-box');
+      const content = document.getElementById('ai-summary-content');
+      const tsLabel = document.getElementById('ai-summary-timestamp');
+
+      box.style.display = 'block';
+      content.innerHTML = '<div style="color: var(--text-dim); font-family: var(--font-mono);">Generating AI diagnostic reliability summary from telemetry logs (zero PII)...</div>';
+
+      try {
+        const res = await fetch(`/api.php?action=admin_ai_summary&range=${encodeURIComponent(range)}`);
+        const data = await res.json();
+        if (data.success && data.summary) {
+          tsLabel.textContent = (data.is_cached ? '[Cached] ' : '[Live] ') + (data.created_at || '');
+          content.innerHTML = formatMarkdown(data.summary);
+        } else {
+          content.innerHTML = `<span style="color: #f87171;">Failed to generate summary: ${escapeHtml(data.error || 'Server error')}</span>`;
+        }
+      } catch (err) {
+        content.innerHTML = `<span style="color: #f87171;">Network error generating diagnostic report.</span>`;
+      }
+    }
+
+    // =========================================================================
+    // Usage Analytics & Audience Telemetry
+    // =========================================================================
+    async function loadUsageAnalytics(force = false) {
+      if (usageAnalyticsLoaded && !force) return;
+      const kpiGrid = document.getElementById('usage-kpi-grid');
+      const funnelContainer = document.getElementById('usage-funnel-container');
+
+      try {
+        const res = await fetch('/api.php?action=admin_usage');
+        const data = await res.json();
+        if (!data.success) {
+          kpiGrid.innerHTML = `<div class="admin-kpi-card" style="color: #f87171;">Failed to load usage data: ${escapeHtml(data.error || 'Server error')}</div>`;
+          return;
+        }
+
+        usageAnalyticsLoaded = true;
+        const dau = data.dau || 0;
+        const wau = data.wau || 0;
+        const mau = data.mau || 0;
+        const sess = data.sessions || {};
+
+        // 1. KPI Grid
+        kpiGrid.innerHTML = `
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">
+              <span>DAU (Daily Active)</span>
+              <span class="status-pill status-ready" style="font-size: 0.6rem;">Last 24h</span>
+            </div>
+            <div class="admin-kpi-value">${dau.toLocaleString()}</div>
+            <div class="admin-kpi-sub">Unique pseudonymous visitors &amp; users active today</div>
+          </div>
+
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">
+              <span>WAU (Weekly Active)</span>
+              <span class="status-pill status-ready" style="font-size: 0.6rem;">Last 7d</span>
+            </div>
+            <div class="admin-kpi-value">${wau.toLocaleString()}</div>
+            <div class="admin-kpi-sub">Distinct active users across the past 7 days</div>
+          </div>
+
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">
+              <span>MAU (Monthly Active)</span>
+              <span class="status-pill status-ready" style="font-size: 0.6rem;">Last 30d</span>
+            </div>
+            <div class="admin-kpi-value">${mau.toLocaleString()}</div>
+            <div class="admin-kpi-sub">Monthly active user footprint</div>
+          </div>
+
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">
+              <span>User Sessions</span>
+              <span class="status-pill status-ready" style="font-size: 0.6rem;">Activity</span>
+            </div>
+            <div class="admin-kpi-value">${(data.sessions_today ?? sess.today ?? 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">today</span></div>
+            <div class="admin-kpi-sub">${(data.sessions_30d ?? sess.thirty_days ?? 0).toLocaleString()} sessions (30d)</div>
+          </div>
+        `;
+
+        // 2. Conversion Funnel
+        const f = data.funnel || {};
+        const vCount = f.visitors || f.visits || 0;
+        const lCount = f.logins || 0;
+        const qCount = f.inquiries || f.questions || 0;
+        const lPct = vCount > 0 ? Math.round((lCount / vCount) * 100) : 0;
+        const qPct = vCount > 0 ? Math.round((qCount / vCount) * 100) : 0;
+
+        funnelContainer.innerHTML = `
+          <div class="funnel-step">
+            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);">Stage 1: Visitor Arrival</div>
+            <div style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; color: #ffffff;">${vCount.toLocaleString()}</div>
+            <div style="font-size: 0.7rem; color: #a1a1aa;">100% of landing audience</div>
+            <div class="quota-track"><div class="quota-bar" style="width: 100%;"></div></div>
+          </div>
+
+          <div class="funnel-step">
+            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);">Stage 2: Sign-In / Account Link</div>
+            <div style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; color: #ffffff;">${lCount.toLocaleString()}</div>
+            <div style="font-size: 0.7rem; color: #38bdf8;">${lPct}% conversion from visitor</div>
+            <div class="quota-track"><div class="quota-bar" style="width: ${lPct}%; background: #38bdf8;"></div></div>
+          </div>
+
+          <div class="funnel-step">
+            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);">Stage 3: First Inquiry Engaged</div>
+            <div style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; color: #ffffff;">${qCount.toLocaleString()}</div>
+            <div style="font-size: 0.7rem; color: #34d399;">${qPct}% of audience asking questions</div>
+            <div class="quota-track"><div class="quota-bar" style="width: ${qPct}%; background: #34d399;"></div></div>
+          </div>
+        `;
+
+        // 3. Top Features
+        const featList = document.getElementById('usage-features-list');
+        const feats = data.top_features || data.features || [];
+        if (feats.length > 0) {
+          const maxFeat = Math.max(1, feats[0].usage_count ?? feats[0].count ?? 1);
+          featList.innerHTML = feats.map(feat => {
+            const fName = feat.feature_name || feat.event_type || 'Unknown';
+            const fCount = feat.usage_count ?? feat.count ?? 0;
+            const pct = Math.round((fCount / maxFeat) * 100);
+            return `
+              <div>
+                <div style="display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 0.72rem; margin-bottom: 3px;">
+                  <span style="color: #ffffff;">${escapeHtml(fName)}</span>
+                  <span style="color: #a1a1aa;">${fCount.toLocaleString()}</span>
+                </div>
+                <div class="quota-track"><div class="quota-bar" style="width: ${pct}%; background: #a1a1aa;"></div></div>
+              </div>
+            `;
+          }).join('');
+        } else {
+          featList.innerHTML = `<div style="text-align: center; color: var(--text-dim); font-size: 0.75rem; padding: 20px;">No feature usage events recorded yet.</div>`;
+        }
+
+        // 4. Top Books
+        const tbTbody = document.getElementById('usage-top-books-tbody');
+        const topBooks = data.top_books || [];
+        if (topBooks.length > 0) {
+          tbTbody.innerHTML = topBooks.map(b => `
+            <tr>
+              <td><strong style="color: #ffffff;">${escapeHtml(b.title)}</strong></td>
+              <td><span style="font-family: var(--font-mono); color: #38bdf8;">${b.count ?? b.inquiries_count ?? 0}</span></td>
+              <td><span style="font-family: var(--font-mono); color: var(--text-dim);">${b.opens_count ?? '-'}</span></td>
+            </tr>
+          `).join('');
+        } else {
+          tbTbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: var(--text-dim); padding: 16px;">No book activity tracked yet.</td></tr>`;
+        }
+
+        // 5. Retention
+        const retContainer = document.getElementById('usage-retention-container');
+        const ret = data.retention || {};
+        const d1 = ret.d1_pct !== undefined ? `${ret.d1_pct}%` : (ret.day_1 ?? '0%');
+        const w1 = ret.w1_pct !== undefined ? `${ret.w1_pct}%` : (ret.day_7 ?? '0%');
+        const m1 = ret.m1_pct !== undefined ? `${ret.m1_pct}%` : (ret.day_30 ?? '0%');
+        retContainer.innerHTML = `
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f1f23; padding-bottom: 8px;">
+            <span style="font-size: 0.75rem; color: #d4d4d8;">1-Day Retention (D1)</span>
+            <strong style="font-family: var(--font-mono); color: #ffffff;">${d1}</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f1f23; padding-bottom: 8px;">
+            <span style="font-size: 0.75rem; color: #d4d4d8;">7-Day Retention (W1)</span>
+            <strong style="font-family: var(--font-mono); color: #38bdf8;">${w1}</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 0.75rem; color: #d4d4d8;">30-Day Retention (M1)</span>
+            <strong style="font-family: var(--font-mono); color: #34d399;">${m1}</strong>
+          </div>
+        `;
+
+        // 6. Timeline
+        const tlTbody = document.getElementById('usage-timeline-tbody');
+        const timeline = data.timeline || [];
+        if (timeline.length > 0) {
+          tlTbody.innerHTML = timeline.map(ev => {
+            const vidShort = ev.vid ? ev.vid.slice(0, 8) + '...' : 'anonymous';
+            const userLabel = ev.user_id ? `<span style="color: #38bdf8;">User #${ev.user_id}</span>` : `<span style="color: var(--text-dim);">Guest (${vidShort})</span>`;
+            return `
+              <tr>
+                <td><span style="background: #1c1c24; padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono); color: #ffffff;">${escapeHtml(ev.event_type)}</span></td>
+                <td>${userLabel}</td>
+                <td style="color: var(--text-dim);">${(ev.ts || '').slice(11, 19)}</td>
+              </tr>
+            `;
+          }).join('');
+        } else {
+          tlTbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: var(--text-dim); padding: 16px;">No recent events recorded.</td></tr>`;
+        }
+
+      } catch (err) {
+        kpiGrid.innerHTML = `<div class="admin-kpi-card" style="color: #f87171;">Network error loading usage analytics.</div>`;
+      }
+    }
+
+    async function executePurgeAnalytics() {
+      if (!confirm("Are you sure you want to permanently purge analytics telemetry older than 180 days?")) return;
+      try {
+        const res = await fetch('/api.php?action=admin_purge_analytics', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ days: 180 })
+        });
+        const data = await res.json();
+        if (data.success) {
+          alert(`Purge complete. Removed ${data.purged} historical telemetry event(s).`);
+          loadUsageAnalytics(true);
+        } else {
+          alert(`Purge failed: ${data.error || 'Server error'}`);
+        }
+      } catch (err) {
+        alert("Network error executing telemetry purge.");
+      }
     }
 
     // Close modals on ESC or backdrop click

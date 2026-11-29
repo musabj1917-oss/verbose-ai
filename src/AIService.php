@@ -35,6 +35,634 @@ class AIService {
         self::TIER_LIGHT => 1
     ];
 
+    /**
+     * Unified Shared Waterfall Fallback Chain Configuration
+     * Defines the sequential priority cascade for Pro, Medium, and Light tiers.
+     */
+    public const WATERFALL_CHAINS = [
+        self::TIER_PRO => [
+            [
+                'step' => 1,
+                'provider' => 'groq',
+                'models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'],
+                'temperature' => 0.3,
+                'max_tokens' => 1500,
+                'stream_models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b']
+            ],
+            [
+                'step' => 2,
+                'provider' => 'openrouter',
+                'models' => ['meta-llama/llama-3.3-70b-instruct'],
+                'temperature' => 0.3,
+                'max_tokens' => 1500,
+                'stream_models' => ['meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-r1']
+            ],
+            [
+                'step' => 3,
+                'provider' => 'gemini',
+                'models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash'],
+                'temperature' => 0.3,
+                'max_tokens' => 1500,
+                'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash']
+            ]
+        ],
+        self::TIER_MEDIUM => [
+            [
+                'step' => 1,
+                'provider' => 'groq',
+                'models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'],
+                'temperature' => 0.4,
+                'max_tokens' => 1500,
+                'stream_models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b']
+            ],
+            [
+                'step' => 2,
+                'provider' => 'gemini',
+                'models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash'],
+                'temperature' => 0.4,
+                'max_tokens' => 1500,
+                'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash']
+            ],
+            [
+                'step' => 3,
+                'provider' => 'openrouter',
+                'models' => ['meta-llama/llama-3.3-70b-instruct'],
+                'temperature' => 0.4,
+                'max_tokens' => 1500,
+                'stream_models' => ['meta-llama/llama-3.3-70b-instruct']
+            ]
+        ],
+        self::TIER_LIGHT => [
+            [
+                'step' => 1,
+                'provider' => 'groq',
+                'models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b'],
+                'temperature' => 0.5,
+                'max_tokens' => 1500,
+                'stream_models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b']
+            ],
+            [
+                'step' => 2,
+                'provider' => 'gemini',
+                'models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash'],
+                'temperature' => 0.5,
+                'max_tokens' => 1500,
+                'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash']
+            ],
+            [
+                'step' => 3,
+                'provider' => 'openrouter',
+                'models' => ['meta-llama/llama-3.3-70b-instruct'],
+                'temperature' => 0.5,
+                'max_tokens' => 1500,
+                'stream_models' => ['meta-llama/llama-3.3-70b-instruct']
+            ]
+        ]
+    ];
+
+    public static function getWaterfallChain(string $tier): array {
+        $tier = self::normalizeTier($tier);
+        return self::WATERFALL_CHAINS[$tier] ?? self::WATERFALL_CHAINS[self::TIER_MEDIUM];
+    }
+
+    /**
+     * Log AI provider invocation to ai_usage_log.
+     * Wrapped in try/catch to guarantee zero disruption to user requests.
+     */
+    public static function logAIUsage(
+        string $provider,
+        string $model,
+        string $tier,
+        ?int $userId,
+        string $status,
+        int $httpCode,
+        int $latencyMs,
+        int $tokensIn = 0,
+        int $tokensOut = 0,
+        ?string $errorType = null
+    ): void {
+        try {
+            require_once __DIR__ . '/Database.php';
+            $pdo = Database::getConnection();
+            if (!$pdo) return;
+            Database::ensureAIOverviewTables($pdo);
+            $stmt = $pdo->prepare("
+                INSERT INTO ai_usage_log 
+                (provider, model, tier, user_id, status, http_code, latency_ms, tokens_in, tokens_out, error_type, ts) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ");
+            $stmt->execute([
+                $provider,
+                $model,
+                $tier,
+                $userId,
+                $status,
+                $httpCode,
+                $latencyMs,
+                $tokensIn,
+                $tokensOut,
+                $errorType ? substr($errorType, 0, 100) : null
+            ]);
+        } catch (Throwable $e) {
+            error_log("logAIUsage error: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Log system failures to issue_log.
+     * STRICT PRIVACY: Never stores user message text or email bodies.
+     */
+    public static function logIssue(?int $userId, string $type, string $shortErrorCode, ?string $details = null): void {
+        try {
+            require_once __DIR__ . '/Database.php';
+            $pdo = Database::getConnection();
+            if (!$pdo) return;
+            Database::ensureAIOverviewTables($pdo);
+            $stmt = $pdo->prepare("
+                INSERT INTO issue_log 
+                (user_id, type, short_error_code, details, ts) 
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ");
+            $stmt->execute([
+                $userId,
+                substr($type, 0, 50),
+                substr($shortErrorCode, 0, 100),
+                $details ? substr($details, 0, 500) : null
+            ]);
+        } catch (Throwable $e) {
+            error_log("logIssue error: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Update cached Groq rate limit metrics from response headers
+     */
+    public static function updateGroqQuotaHeaders(array $headers): void {
+        try {
+            $limitReq = isset($headers['x-ratelimit-limit-requests']) ? intval($headers['x-ratelimit-limit-requests']) : null;
+            $remReq = isset($headers['x-ratelimit-remaining-requests']) ? intval($headers['x-ratelimit-remaining-requests']) : null;
+            $limitTok = isset($headers['x-ratelimit-limit-tokens']) ? intval($headers['x-ratelimit-limit-tokens']) : null;
+            $remTok = isset($headers['x-ratelimit-remaining-tokens']) ? intval($headers['x-ratelimit-remaining-tokens']) : null;
+
+            if ($limitReq === null && $remReq === null && $limitTok === null && $remTok === null) {
+                return;
+            }
+
+            require_once __DIR__ . '/Database.php';
+            $pdo = Database::getConnection();
+            if (!$pdo) return;
+            Database::ensureAIOverviewTables($pdo);
+
+            $stmt = $pdo->prepare("
+                INSERT INTO provider_quota_state (provider, limit_requests, remaining_requests, limit_tokens, remaining_tokens, updated_at)
+                VALUES ('groq', :limit_requests, :remaining_requests, :limit_tokens, :remaining_tokens, CURRENT_TIMESTAMP)
+                ON CONFLICT (provider) DO UPDATE SET
+                    limit_requests = COALESCE(EXCLUDED.limit_requests, provider_quota_state.limit_requests),
+                    remaining_requests = COALESCE(EXCLUDED.remaining_requests, provider_quota_state.remaining_requests),
+                    limit_tokens = COALESCE(EXCLUDED.limit_tokens, provider_quota_state.limit_tokens),
+                    remaining_tokens = COALESCE(EXCLUDED.remaining_tokens, provider_quota_state.remaining_tokens),
+                    updated_at = CURRENT_TIMESTAMP
+            ");
+            $stmt->execute([
+                ':limit_requests' => $limitReq,
+                ':remaining_requests' => $remReq,
+                ':limit_tokens' => $limitTok,
+                ':remaining_tokens' => $remTok
+            ]);
+        } catch (Throwable $e) {
+            error_log("updateGroqQuotaHeaders error: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Fetch OpenRouter key metadata and quota
+     */
+    public static function fetchOpenRouterQuota(): ?array {
+        $apiKey = Config::get('OPENROUTER_API_KEY');
+        if (empty($apiKey)) return null;
+
+        $ch = curl_init('https://openrouter.ai/api/v1/auth/key');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 8,
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $apiKey,
+                'Content-Type: application/json'
+            ]
+        ]);
+        $raw = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        @curl_close($ch);
+
+        if ($code !== 200 || empty($raw)) return null;
+        $json = json_decode($raw, true);
+        if (empty($json['data'])) return null;
+
+        $data = $json['data'];
+        $usage = floatval($data['usage'] ?? 0);
+        $limit = isset($data['limit']) ? floatval($data['limit']) : null;
+        $isFreeTier = !empty($data['is_free_tier']);
+        $rateLimit = $data['rate_limit'] ?? [];
+
+        try {
+            require_once __DIR__ . '/Database.php';
+            $pdo = Database::getConnection();
+            if ($pdo) {
+                Database::ensureAIOverviewTables($pdo);
+                $stmt = $pdo->prepare("
+                    INSERT INTO provider_quota_state (provider, limit_tokens, remaining_tokens, updated_at)
+                    VALUES ('openrouter', :limit_tokens, :remaining_tokens, CURRENT_TIMESTAMP)
+                    ON CONFLICT (provider) DO UPDATE SET
+                        limit_tokens = EXCLUDED.limit_tokens,
+                        remaining_tokens = EXCLUDED.remaining_tokens,
+                        updated_at = CURRENT_TIMESTAMP
+                ");
+                $stmt->execute([
+                    ':limit_tokens' => $limit ? (int)round($limit * 1000) : null,
+                    ':remaining_tokens' => $limit ? (int)round(max(0, $limit - $usage) * 1000) : null
+                ]);
+            }
+        } catch (Throwable $e) {
+            error_log("fetchOpenRouterQuota DB error: " . $e->getMessage());
+        }
+
+        return [
+            'usage' => $usage,
+            'limit' => $limit,
+            'is_free_tier' => $isFreeTier,
+            'rate_limit' => $rateLimit
+        ];
+    }
+
+    /**
+     * Collect AI Overview dashboard metrics:
+     * - Provider usage & limits across today, 7d, 30d
+     * - Waterfall cascade performance per tier and fallthrough
+     * - Reliability issues log & problem users
+     */
+    public static function getAIOverviewData(): array {
+        require_once __DIR__ . '/Database.php';
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return ['success' => false, 'error' => 'Database unreachable'];
+        }
+        Database::ensureAIOverviewTables($pdo);
+
+        // 1. Provider usage across today, 7d, 30d
+        $usageStats = [];
+        foreach (['groq', 'openrouter', 'gemini', 'combined'] as $p) {
+            $usageStats[$p] = [
+                'requests_today' => 0, 'requests_7d' => 0, 'requests_30d' => 0,
+                'tokens_today' => 0, 'tokens_7d' => 0, 'tokens_30d' => 0,
+                'errors_today' => 0, 'errors_7d' => 0, 'errors_30d' => 0,
+                'status_429_today' => 0, 'status_429_7d' => 0, 'status_429_30d' => 0,
+                'avg_latency_ms' => 0
+            ];
+        }
+
+        $periods = [
+            'today' => "ts >= CURRENT_DATE",
+            '7d' => "ts >= CURRENT_TIMESTAMP - INTERVAL '7 days'",
+            '30d' => "ts >= CURRENT_TIMESTAMP - INTERVAL '30 days'"
+        ];
+
+        foreach ($periods as $periodKey => $whereClause) {
+            // Per provider
+            $stmt = $pdo->query("
+                SELECT 
+                    provider,
+                    COUNT(*) as requests,
+                    COALESCE(SUM(tokens_in + tokens_out), 0) as tokens,
+                    COUNT(*) FILTER (WHERE status = 'error') as errors,
+                    COUNT(*) FILTER (WHERE status = '429') as c429,
+                    COALESCE(ROUND(AVG(latency_ms)), 0) as avg_latency
+                FROM ai_usage_log
+                WHERE {$whereClause}
+                GROUP BY provider
+            ");
+            $rows = $stmt ? ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
+            foreach ($rows as $r) {
+                $p = $r['provider'];
+                if (isset($usageStats[$p])) {
+                    $usageStats[$p]["requests_{$periodKey}"] = (int)$r['requests'];
+                    $usageStats[$p]["tokens_{$periodKey}"] = (int)$r['tokens'];
+                    $usageStats[$p]["errors_{$periodKey}"] = (int)$r['errors'];
+                    $usageStats[$p]["status_429_{$periodKey}"] = (int)$r['c429'];
+                    if ($periodKey === '7d') {
+                        $usageStats[$p]['avg_latency_ms'] = (int)$r['avg_latency'];
+                    }
+                }
+            }
+
+            // Combined
+            $stmtComb = $pdo->query("
+                SELECT 
+                    COUNT(*) as requests,
+                    COALESCE(SUM(tokens_in + tokens_out), 0) as tokens,
+                    COUNT(*) FILTER (WHERE status = 'error') as errors,
+                    COUNT(*) FILTER (WHERE status = '429') as c429,
+                    COALESCE(ROUND(AVG(latency_ms)), 0) as avg_latency
+                FROM ai_usage_log
+                WHERE {$whereClause}
+            ");
+            $combRow = $stmtComb ? $stmtComb->fetch(PDO::FETCH_ASSOC) : null;
+            if ($combRow) {
+                $usageStats['combined']["requests_{$periodKey}"] = (int)$combRow['requests'];
+                $usageStats['combined']["tokens_{$periodKey}"] = (int)$combRow['tokens'];
+                $usageStats['combined']["errors_{$periodKey}"] = (int)$combRow['errors'];
+                $usageStats['combined']["status_429_{$periodKey}"] = (int)$combRow['c429'];
+                if ($periodKey === '7d') {
+                    $usageStats['combined']['avg_latency_ms'] = (int)$combRow['avg_latency'];
+                }
+            }
+        }
+
+        // Quotas:
+        // Groq quota from DB
+        $groqQuotaStmt = $pdo->query("SELECT limit_requests, remaining_requests, limit_tokens, remaining_tokens, updated_at FROM provider_quota_state WHERE provider = 'groq'");
+        $groqQuota = $groqQuotaStmt ? ($groqQuotaStmt->fetch(PDO::FETCH_ASSOC) ?: null) : null;
+
+        // OpenRouter quota
+        $orQuota = self::fetchOpenRouterQuota();
+
+        // Gemini quota
+        $geminiLimit = intval(Config::get('GEMINI_DAILY_LIMIT') ?: 1500);
+        $geminiUsedToday = $usageStats['gemini']['requests_today'];
+        $geminiRemaining = max(0, $geminiLimit - $geminiUsedToday);
+        $geminiQuota = [
+            'limit_requests' => $geminiLimit,
+            'remaining_requests' => $geminiRemaining,
+            'used_requests' => $geminiUsedToday,
+            'pct_used' => $geminiLimit > 0 ? round(($geminiUsedToday / $geminiLimit) * 100, 1) : 0
+        ];
+
+        // 2. Waterfall metrics
+        $waterfallData = [];
+        foreach ([self::TIER_PRO, self::TIER_MEDIUM, self::TIER_LIGHT] as $tier) {
+            $chain = self::WATERFALL_CHAINS[$tier];
+            $tierSteps = [];
+
+            foreach ($chain as $step) {
+                $provider = $step['provider'];
+                $models = $step['models'];
+
+                $qStmt = $pdo->prepare("
+                    SELECT 
+                        COUNT(*) as attempts,
+                        COUNT(*) FILTER (WHERE status = 'ok') as success,
+                        COUNT(*) FILTER (WHERE status = 'error') as fails,
+                        COUNT(*) FILTER (WHERE status = '429') as c429,
+                        COUNT(*) FILTER (WHERE status = 'timeout') as timeouts,
+                        COALESCE(ROUND(AVG(latency_ms)), 0) as avg_latency
+                    FROM ai_usage_log
+                    WHERE tier = :tier AND provider = :provider AND ts >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                ");
+                $qStmt->execute([':tier' => $tier, ':provider' => $provider]);
+                $sData = $qStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+                $errStmt = $pdo->prepare("
+                    SELECT error_type FROM ai_usage_log 
+                    WHERE tier = :tier AND provider = :provider AND error_type IS NOT NULL 
+                    ORDER BY ts DESC LIMIT 1
+                ");
+                $errStmt->execute([':tier' => $tier, ':provider' => $provider]);
+                $lastErr = $errStmt->fetchColumn() ?: null;
+
+                $tierSteps[] = [
+                    'step' => $step['step'],
+                    'provider' => $provider,
+                    'models' => $models,
+                    'stream_models' => $step['stream_models'] ?? $models,
+                    'attempts' => (int)($sData['attempts'] ?? 0),
+                    'success' => (int)($sData['success'] ?? 0),
+                    'fails' => (int)($sData['fails'] ?? 0),
+                    'c429' => (int)($sData['c429'] ?? 0),
+                    'timeouts' => (int)($sData['timeouts'] ?? 0),
+                    'avg_latency_ms' => (int)($sData['avg_latency'] ?? 0),
+                    'last_error' => $lastErr
+                ];
+            }
+
+            $waterfallData[$tier] = $tierSteps;
+        }
+
+        // 3. Issues & Problems
+        $issuesCountToday = (int)($pdo->query("SELECT COUNT(*) FROM issue_log WHERE ts >= CURRENT_DATE")->fetchColumn() ?: 0);
+        $issuesCount7d = (int)($pdo->query("SELECT COUNT(*) FROM issue_log WHERE ts >= CURRENT_TIMESTAMP - INTERVAL '7 days'")->fetchColumn() ?: 0);
+
+        // Grouped issues
+        $groupedStmt = $pdo->query("
+            SELECT 
+                type,
+                short_error_code,
+                COUNT(*) as count,
+                COUNT(DISTINCT user_id) as affected_users_count,
+                MAX(ts) as last_seen,
+                MAX(details) as sample_details
+            FROM issue_log
+            WHERE ts >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+            GROUP BY type, short_error_code
+            ORDER BY count DESC
+            LIMIT 25
+        ");
+        $groupedIssues = $groupedStmt ? ($groupedStmt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
+
+        // Problem users
+        $problemUsersStmt = $pdo->query("
+            SELECT 
+                l.user_id,
+                COUNT(*) as issue_count,
+                MAX(l.ts) as last_seen,
+                (SELECT short_error_code FROM issue_log WHERE user_id = l.user_id ORDER BY ts DESC LIMIT 1) as last_error,
+                (SELECT type FROM issue_log WHERE user_id = l.user_id ORDER BY ts DESC LIMIT 1) as last_type
+            FROM issue_log l
+            WHERE l.user_id IS NOT NULL AND l.ts >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+            GROUP BY l.user_id
+            ORDER BY issue_count DESC
+            LIMIT 20
+        ");
+        $problemUsers = $problemUsersStmt ? ($problemUsersStmt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
+
+        return [
+            'success' => true,
+            'usage' => $usageStats,
+            'quotas' => [
+                'groq' => $groqQuota,
+                'openrouter' => $orQuota,
+                'gemini' => $geminiQuota
+            ],
+            'waterfall' => $waterfallData,
+            'issues' => [
+                'today_count' => $issuesCountToday,
+                'seven_days_count' => $issuesCount7d,
+                'grouped' => $groupedIssues,
+                'problem_users' => $problemUsers
+            ]
+        ];
+    }
+
+    /**
+     * Generate AI-assisted summary of system failures and user issues.
+     * ZERO PII: Aggregates counts and error codes only; never includes message text or email bodies.
+     */
+    public static function generateIssueSummary(string $timeRange = '24h'): array {
+        require_once __DIR__ . '/Database.php';
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return ['success' => false, 'error' => 'Database unreachable'];
+        }
+        Database::ensureAIOverviewTables($pdo);
+
+        $range = ($timeRange === '7d') ? '7d' : '24h';
+        $intervalSql = ($range === '7d') ? "INTERVAL '7 days'" : "INTERVAL '24 hours'";
+
+        // 1. Check cache (10 minutes)
+        try {
+            $cacheStmt = $pdo->prepare("
+                SELECT summary, created_at FROM ai_summary_cache 
+                WHERE time_range = ? AND created_at >= CURRENT_TIMESTAMP - INTERVAL '10 minutes'
+                ORDER BY id DESC LIMIT 1
+            ");
+            $cacheStmt->execute([$range]);
+            $cached = $cacheStmt->fetch(PDO::FETCH_ASSOC);
+            if ($cached) {
+                return [
+                    'success' => true,
+                    'summary' => $cached['summary'],
+                    'time_range' => $range,
+                    'created_at' => $cached['created_at'],
+                    'is_cached' => true
+                ];
+            }
+        } catch (Throwable $e) {
+            error_log("Cache check error: " . $e->getMessage());
+        }
+
+        // 2. Aggregate statistics without any PII
+        $issuesStmt = $pdo->query("
+            SELECT type, short_error_code, COUNT(*) as count, COUNT(DISTINCT user_id) as users_count
+            FROM issue_log
+            WHERE ts >= CURRENT_TIMESTAMP - {$intervalSql}
+            GROUP BY type, short_error_code
+            ORDER BY count DESC
+            LIMIT 15
+        ");
+        $issueAgg = $issuesStmt ? ($issuesStmt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
+
+        $usageAggStmt = $pdo->query("
+            SELECT provider, status, COUNT(*) as count
+            FROM ai_usage_log
+            WHERE ts >= CURRENT_TIMESTAMP - {$intervalSql} AND status != 'ok'
+            GROUP BY provider, status
+        ");
+        $usageFails = $usageAggStmt ? ($usageAggStmt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
+
+        $totalIssues = (int)($pdo->query("SELECT COUNT(*) FROM issue_log WHERE ts >= CURRENT_TIMESTAMP - {$intervalSql}")->fetchColumn() ?: 0);
+        $total429 = (int)($pdo->query("SELECT COUNT(*) FROM ai_usage_log WHERE ts >= CURRENT_TIMESTAMP - {$intervalSql} AND status = '429'")->fetchColumn() ?: 0);
+
+        if (empty($issueAgg) && empty($usageFails) && $totalIssues === 0) {
+            $cleanSummary = "### System Status Summary ({$range})\n\n" .
+                "**Status:** All systems operating normally.\n" .
+                "• **Logged Issues:** 0 recorded failures in this time window.\n" .
+                "• **Provider Health:** All model cascades running with 0 rate limits or fatal timeouts.\n" .
+                "• **Action Required:** None.";
+
+            self::cacheIssueSummary($pdo, $range, $cleanSummary);
+            return [
+                'success' => true,
+                'summary' => $cleanSummary,
+                'time_range' => $range,
+                'created_at' => date('Y-m-d H:i:s'),
+                'is_cached' => false
+            ];
+        }
+
+        // 3. Prepare anonymized context for cheap LLM
+        $contextLines = ["Time Window: {$range}", "Total Issues: {$totalIssues}", "Total Rate Limits (429): {$total429}"];
+        $contextLines[] = "\nIssue Breakdown by Cause:";
+        foreach ($issueAgg as $ia) {
+            $contextLines[] = "- Type: {$ia['type']} | Code: {$ia['short_error_code']} | Count: {$ia['count']} | Affected Users: {$ia['users_count']}";
+        }
+        if (!empty($usageFails)) {
+            $contextLines[] = "\nProvider Degradation Log:";
+            foreach ($usageFails as $uf) {
+                $contextLines[] = "- Provider: {$uf['provider']} | Status: {$uf['status']} | Count: {$uf['count']}";
+            }
+        }
+        $contextText = implode("\n", $contextLines);
+
+        $systemPrompt = "You are Verbose AI's System Reliability Diagnostic Engine. Analyze the following aggregated anonymous issue log and produce an executive technical summary for administrators. Strictly avoid assuming any user messages or PII. Format in GitHub Markdown with clear headers:\n1. Top System Problems\n2. Affected Users & Impact\n3. Root Cause Analysis\n4. Recommended Immediate Fixes";
+        $userPrompt = "Analyze this aggregated system reliability telemetry:\n\n" . $contextText;
+
+        $summaryText = null;
+        try {
+            $ai = new self();
+            $messages = [
+                ['role' => 'system', 'content' => $systemPrompt],
+                ['role' => 'user', 'content' => $userPrompt]
+            ];
+            if (!empty($ai->groqApiKey)) {
+                $res = $ai->httpPost("https://api.groq.com/openai/v1/chat/completions", [
+                    'model' => 'openai/gpt-oss-20b',
+                    'temperature' => 0.2,
+                    'max_tokens' => 800,
+                    'messages' => $messages
+                ], ['Content-Type: application/json', 'Authorization: Bearer ' . $ai->groqApiKey]);
+                if (!empty($res['success']) && !empty($res['data']['choices'][0]['message']['content'])) {
+                    $summaryText = trim($res['data']['choices'][0]['message']['content']);
+                }
+            }
+            if (empty($summaryText) && !empty($ai->geminiApiKey)) {
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" . urlencode($ai->geminiApiKey);
+                $res = $ai->httpPost($url, [
+                    'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
+                    'contents' => [['role' => 'user', 'parts' => [['text' => $userPrompt]]]]
+                ], ['Content-Type: application/json']);
+                if (!empty($res['success']) && !empty($res['answer'])) {
+                    $summaryText = trim($res['answer']);
+                }
+            }
+        } catch (Throwable $e) {
+            error_log("generateIssueSummary LLM error: " . $e->getMessage());
+        }
+
+        // Rule-based fallback if all models fail
+        if (empty($summaryText)) {
+            $topCauses = array_slice($issueAgg, 0, 3);
+            $causesList = [];
+            foreach ($topCauses as $tc) {
+                $causesList[] = "• **{$tc['type']}** (`{$tc['short_error_code']}`): {$tc['count']} incidents affecting {$tc['users_count']} distinct user(s).";
+            }
+            $summaryText = "### System Reliability Overview ({$range}) [Automated Rule Synthesis]\n\n" .
+                "**Summary:** Detected {$totalIssues} logged issues and {$total429} rate limit incidents.\n\n" .
+                "#### Top Issues Detected:\n" .
+                (empty($causesList) ? "• No grouped issue patterns identified.\n" : implode("\n", $causesList) . "\n") .
+                "\n#### Recommended Actions:\n" .
+                ($total429 > 0 ? "1. **Rate Limiting:** Review Groq/OpenRouter API quotas or enable additional model fallbacks in `WATERFALL_CHAINS`.\n" : "") .
+                "2. **Cascade Monitoring:** Check provider health in the Waterfall chain tab to ensure requests fall back gracefully.\n" .
+                "3. **Tool Execution:** Inspect tool errors in `issue_log` if custom connectors fail.";
+        }
+
+        self::cacheIssueSummary($pdo, $range, $summaryText);
+
+        return [
+            'success' => true,
+            'summary' => $summaryText,
+            'time_range' => $range,
+            'created_at' => date('Y-m-d H:i:s'),
+            'is_cached' => false
+        ];
+    }
+
+    private static function cacheIssueSummary($pdo, string $range, string $summary): void {
+        try {
+            $stmt = $pdo->prepare("INSERT INTO ai_summary_cache (time_range, summary, created_at) VALUES (?, ?::text, CURRENT_TIMESTAMP)");
+            $stmt->execute([$range, $summary]);
+        } catch (Throwable $e) {
+            error_log("Failed to cache issue summary: " . $e->getMessage());
+        }
+    }
+
     private $geminiApiKey;
     private $groqApiKey;
     private $openRouterApiKey;
@@ -267,11 +895,16 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
 
     /**
      * Role 2: Thinker - Contemplation & Reasoning Engine
-     * Routes queries across the chosen cluster with anti-hallucination verification
-     * and autonomous MCP tool-calling execution.
+     * Routes queries across the chosen cluster with anti-hallucination verification,
+     * autonomous MCP tool-calling execution, and unified waterfall fallback.
      */
-    public function generateGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null, $bookId = null): array {
+    public function generateGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null, $bookId = null, ?int $userId = null): array {
         $tier = self::normalizeTier($tier);
+
+        if ($userId === null) {
+            require_once __DIR__ . '/AuthService.php';
+            $userId = AuthService::getCurrentUserId();
+        }
 
         if ($tools === null) {
             require_once __DIR__ . '/MCPService.php';
@@ -293,88 +926,45 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             return $response;
         };
 
-        // Pro Cluster Cascade: OpenRouter (Llama 3.3 70B), Gemini Flash, Groq LPUs
-        if ($tier === self::TIER_PRO) {
-            if (!empty($this->groqApiKey)) {
-                $proGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $proGroqModels, 0.3, 1500, $tools, $bookId);
-                if ($response['success']) {
-                    return $wrapAnswer($response, 'groq');
-                }
-            }
-            if (!empty($this->openRouterApiKey)) {
-                $proOrModels = ['meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $proOrModels, 0.3, 1500, true, $tools, $bookId);
-                if ($response['success']) {
-                    return $wrapAnswer($response, 'openrouter');
-                }
-            }
-            if (!empty($this->geminiApiKey)) {
-                $proGeminiModels = ['gemini-flash-lite-latest', 'gemini-3.8-flash'];
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $proGeminiModels, 0.3, 1500, $tools, $bookId);
-                if ($response['success']) {
-                    return $wrapAnswer($response, 'gemini');
-                }
-            }
-        }
+        // Execute unified waterfall cascade from shared WATERFALL_CHAINS config
+        $chain = self::getWaterfallChain($tier);
+        foreach ($chain as $step) {
+            $provider = $step['provider'];
+            $models = $step['models'] ?? [];
+            $temp = $step['temperature'] ?? 0.4;
+            $maxTok = $step['max_tokens'] ?? 1500;
 
-        // Medium Cluster Cascade: Groq ultra-fast LPUs, Gemini Flash, OpenRouter 70B
-        if ($tier === self::TIER_MEDIUM) {
-            if (!empty($this->groqApiKey)) {
-                $medGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $medGroqModels, 0.4, 1500, $tools, $bookId);
-                if ($response['success']) {
+            if ($provider === 'groq' && !empty($this->groqApiKey)) {
+                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $tools, $bookId, $tier, $userId);
+                if (!empty($response['success'])) {
+                    $response['serving_step'] = $step['step'];
                     return $wrapAnswer($response, 'groq');
                 }
-            }
-            if (!empty($this->geminiApiKey)) {
-                $medGeminiModels = ['gemini-flash-lite-latest', 'gemini-3.8-flash'];
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $medGeminiModels, 0.4, 1500, $tools, $bookId);
-                if ($response['success']) {
-                    return $wrapAnswer($response, 'gemini');
-                }
-            }
-            if (!empty($this->openRouterApiKey)) {
-                $medOrModels = ['meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $medOrModels, 0.4, 1500, false, $tools, $bookId);
-                if ($response['success']) {
+            } elseif ($provider === 'openrouter' && !empty($this->openRouterApiKey)) {
+                $includeReasoning = ($tier === self::TIER_PRO);
+                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $includeReasoning, $tools, $bookId, $tier, $userId);
+                if (!empty($response['success'])) {
+                    $response['serving_step'] = $step['step'];
                     return $wrapAnswer($response, 'openrouter');
                 }
-            }
-        }
-
-        // Light Cluster Cascade: Groq Instant LPUs, Gemini Flash Lite
-        if ($tier === self::TIER_LIGHT) {
-            if (!empty($this->groqApiKey)) {
-                $lightGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b'];
-                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $lightGroqModels, 0.5, 1500, $tools, $bookId);
-                if ($response['success']) {
-                    return $wrapAnswer($response, 'groq');
-                }
-            }
-            if (!empty($this->geminiApiKey)) {
-                $lightGeminiModels = ['gemini-flash-lite-latest', 'gemini-3.8-flash'];
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $lightGeminiModels, 0.5, 1500, $tools, $bookId);
-                if ($response['success']) {
+            } elseif ($provider === 'gemini' && !empty($this->geminiApiKey)) {
+                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $tools, $bookId, $tier, $userId);
+                if (!empty($response['success'])) {
+                    $response['serving_step'] = $step['step'];
                     return $wrapAnswer($response, 'gemini');
-                }
-            }
-            if (!empty($this->openRouterApiKey)) {
-                $lightOrModels = ['meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $lightOrModels, 0.5, 1500, false, $tools, $bookId);
-                if ($response['success']) {
-                    return $wrapAnswer($response, 'openrouter');
                 }
             }
         }
 
         // Final Fallback: Local Grounding Synthesizer
+        self::logIssue($userId, 'all_models_failed', 'CASCADE_EXHAUSTED', "Tier {$tier} all cascade steps exhausted");
         $rawAnswer = $this->synthesizeLocalGroundedAnswer($query, $citations, $mode, $scannedTranscription);
         return [
             'success' => true,
             'tier' => $tier,
             'provider' => "Verbose {$tier} Neural Engine",
             'tool_calls' => [],
+            'serving_step' => 'local_fallback',
             'answer' => $this->postProcessAndValidateAttribution($rawAnswer, $citations)
         ];
     }
@@ -382,8 +972,13 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
     /**
      * Real-time Token Streaming Grounded Answer across Clusters
      */
-    public function streamGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $onToken = null, $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null, $bookId = null): array {
+    public function streamGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $onToken = null, $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null, $bookId = null, ?int $userId = null): array {
         $tier = self::normalizeTier($tier);
+
+        if ($userId === null) {
+            require_once __DIR__ . '/AuthService.php';
+            $userId = AuthService::getCurrentUserId();
+        }
 
         if ($tools === null) {
             require_once __DIR__ . '/MCPService.php';
@@ -397,57 +992,37 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             $userPrompt .= "\n\n[Context Notice: A scanned photo/document was provided. Answer the query thoroughly using the scanned transcription and any book context.]";
         }
 
-        // Pro Stream: OpenRouter (DeepSeek R1 / Llama 70B), then Groq
-        if ($tier === self::TIER_PRO) {
-            if (!empty($this->openRouterApiKey)) {
-                $proOrModels = ['deepseek/deepseek-r1', 'meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proOrModels, $tools, $bookId);
-                if ($response['success']) {
+        // Execute streaming waterfall cascade for selected tier
+        $chain = self::getWaterfallChain($tier);
+        foreach ($chain as $step) {
+            $provider = $step['provider'];
+            $streamModels = $step['stream_models'] ?? $step['models'] ?? [];
+
+            if ($provider === 'openrouter' && !empty($this->openRouterApiKey)) {
+                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $tools, $bookId, $tier, $userId);
+                if (!empty($response['success'])) {
+                    $response['serving_step'] = $step['step'];
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
                     $response['tier'] = $tier;
                     return $response;
                 }
-            }
-            if (!empty($this->groqApiKey)) {
-                $proGroqModels = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proGroqModels, $tools, $bookId);
-                if ($response['success']) {
+            } elseif ($provider === 'groq' && !empty($this->groqApiKey)) {
+                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $tools, $bookId, $tier, $userId);
+                if (!empty($response['success'])) {
+                    $response['serving_step'] = $step['step'];
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
                     $response['tier'] = $tier;
                     return $response;
                 }
-            }
-        }
-
-        // Medium Stream: Groq LPU streaming, OpenRouter
-        if ($tier === self::TIER_MEDIUM) {
-            if (!empty($this->groqApiKey)) {
-                $medGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medGroqModels, $tools, $bookId);
-                if ($response['success']) {
-                    $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
-                    $response['tier'] = $tier;
-                    return $response;
-                }
-            }
-            if (!empty($this->openRouterApiKey)) {
-                $medOrModels = ['meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medOrModels, $tools, $bookId);
-                if ($response['success']) {
-                    $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
-                    $response['tier'] = $tier;
-                    return $response;
-                }
-            }
-        }
-
-        // Light Stream: Groq Instant streaming
-        if ($tier === self::TIER_LIGHT) {
-            if (!empty($this->groqApiKey)) {
-                $lightGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b'];
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $lightGroqModels, $tools, $bookId);
-                if ($response['success']) {
-                    $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
+            } elseif ($provider === 'gemini' && !empty($this->geminiApiKey)) {
+                // Gemini synchronous fallback with simulated onToken emission
+                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $streamModels, 0.4, 1500, $tools, $bookId, $tier, $userId);
+                if (!empty($response['success'])) {
+                    $response['serving_step'] = $step['step'];
+                    if (is_callable($onToken) && !empty($response['answer'])) {
+                        $onToken($response['answer']);
+                    }
+                    $response['provider'] = self::getCustomModelName($response['model'] ?? 'gemini', $tier, 'thinker');
                     $response['tier'] = $tier;
                     return $response;
                 }
@@ -455,7 +1030,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         }
 
         // Fallback: Non-streaming cascade
-        $fallback = $this->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier, $tools, $bookId);
+        $fallback = $this->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier, $tools, $bookId, $userId);
         if (is_callable($onToken) && !empty($fallback['answer'])) {
             $onToken($fallback['answer']);
         }
@@ -814,7 +1389,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return $messages;
     }
 
-    private function callGroqModels($systemPrompt, $userPrompt, $history = [], array $models = ['qwen/qwen3.8-27b'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null) {
+    private function callGroqModels($systemPrompt, $userPrompt, $history = [], array $models = ['qwen/qwen3.8-27b'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
         $url = "https://api.groq.com/openai/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -835,105 +1410,127 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 'Authorization: Bearer ' . $this->groqApiKey
             ];
             $res = $this->httpPost($url, $payload, $headers);
-            if ($res['success']) {
-                $msg = $res['data']['choices'][0]['message'] ?? null;
-                if (!empty($msg['tool_calls'])) {
-                    // Tool call detected
+            $httpCode = $res['code'] ?? 0;
+            $latencyMs = $res['latency_ms'] ?? 0;
+            $tokensIn = $res['tokens_in'] ?? 0;
+            $tokensOut = $res['tokens_out'] ?? 0;
+
+            if ($httpCode === 429) {
+                self::logAIUsage('groq', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
+                self::logIssue($userId, 'rate_limited', 'HTTP_429_GROQ', "Groq model {$model} rate limit");
+                continue;
+            } elseif (!empty($res['is_timeout'])) {
+                self::logAIUsage('groq', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
+                self::logIssue($userId, 'timeout', 'TIMEOUT_GROQ', "Groq model {$model} timed out after {$latencyMs}ms");
+                continue;
+            } elseif (!$res['success']) {
+                $errType = "http_{$httpCode}";
+                self::logAIUsage('groq', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_GROQ", "Groq model {$model} failed: " . ($res['error'] ?? ''));
+                continue;
+            }
+
+            self::logAIUsage('groq', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
+
+            $msg = $res['data']['choices'][0]['message'] ?? null;
+            if (!empty($msg['tool_calls'])) {
+                // Tool call detected
+                require_once __DIR__ . '/MCPService.php';
+                $mcp = new MCPService();
+                $executedCalls = [];
+                $stepMessages = $messages;
+                $stepMessages[] = $msg;
+
+                foreach ($msg['tool_calls'] as $tc) {
+                    $toolName = $tc['function']['name'] ?? '';
+                    $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
+                    try {
+                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
+                        $executedCalls[] = $dispatchResult;
+                        $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
+                    } catch (Throwable $e) {
+                        $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
+                        $resStr = json_encode(['error' => $e->getMessage()]);
+                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
+                    }
+                    $stepMessages[] = [
+                        'role' => 'tool',
+                        'tool_call_id' => $tc['id'],
+                        'content' => $resStr
+                    ];
+                }
+
+                $synthPayload = [
+                    'model' => $model,
+                    'temperature' => $temperature,
+                    'max_tokens' => $maxTokens,
+                    'messages' => $stepMessages
+                ];
+                $synthRes = $this->httpPost($url, $synthPayload, $headers);
+                $rawText = $synthRes['success'] && isset($synthRes['data']['choices'][0]['message']['content'])
+                    ? trim($synthRes['data']['choices'][0]['message']['content'])
+                    : '';
+                $cleanText = trim(preg_replace('/<tool_call>[\s\S]*?<\/tool_call>/i', '', $rawText));
+                if (empty($cleanText) && !empty($executedCalls)) {
+                    $cleanText = self::summarizeToolResults($executedCalls);
+                }
+                return [
+                    'success' => true,
+                    'answer' => $cleanText ?: $rawText,
+                    'model' => $model,
+                    'tool_calls' => $executedCalls
+                ];
+            }
+
+            if (isset($msg['content'])) {
+                $content = trim($msg['content']);
+                // Parse inline tool calls (e.g. Qwen format) if not parsed as structured tool_calls
+                if (preg_match('/<function=([a-zA-Z0-9_-]+)>/', $content, $fnMatch)) {
+                    $toolName = $fnMatch[1];
+                    $toolArgs = [];
+                    if (preg_match_all('/<parameter=([a-zA-Z0-9_-]+)>\s*(.*?)\s*<\/parameter>/s', $content, $paramMatches, PREG_SET_ORDER)) {
+                        foreach ($paramMatches as $pm) {
+                            $val = trim($pm[2]);
+                            if (is_numeric($val)) {
+                                $val = strpos($val, '.') !== false ? (float)$val : (int)$val;
+                            }
+                            $toolArgs[$pm[1]] = $val;
+                        }
+                    }
                     require_once __DIR__ . '/MCPService.php';
                     $mcp = new MCPService();
-                    $executedCalls = [];
-                    $stepMessages = $messages;
-                    $stepMessages[] = $msg;
-
-                    foreach ($msg['tool_calls'] as $tc) {
-                        $toolName = $tc['function']['name'] ?? '';
-                        $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
-                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                        try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                            $executedCalls[] = $dispatchResult;
-                            $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
-                        } catch (Throwable $e) {
-                            $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
-                            $resStr = json_encode(['error' => $e->getMessage()]);
-                        }
-                        $stepMessages[] = [
-                            'role' => 'tool',
-                            'tool_call_id' => $tc['id'],
-                            'content' => $resStr
-                        ];
+                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
+                    try {
+                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
+                        $executedCalls = [$dispatchResult];
+                    } catch (Throwable $e) {
+                        $executedCalls = [['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()]];
+                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
                     }
-
-                    $synthPayload = [
-                        'model' => $model,
-                        'temperature' => $temperature,
-                        'max_tokens' => $maxTokens,
-                        'messages' => $stepMessages
-                    ];
-                    $synthRes = $this->httpPost($url, $synthPayload, $headers);
-                    $rawText = $synthRes['success'] && isset($synthRes['data']['choices'][0]['message']['content'])
-                        ? trim($synthRes['data']['choices'][0]['message']['content'])
-                        : '';
-                    $cleanText = trim(preg_replace('/<tool_call>[\s\S]*?<\/tool_call>/i', '', $rawText));
-                    if (empty($cleanText) && !empty($executedCalls)) {
-                        $cleanText = self::summarizeToolResults($executedCalls);
-                    }
+                    $summary = self::summarizeToolResults($executedCalls);
                     return [
                         'success' => true,
-                        'answer' => $cleanText ?: $rawText,
+                        'answer' => $summary,
                         'model' => $model,
                         'tool_calls' => $executedCalls
                     ];
                 }
 
-                if (isset($msg['content'])) {
-                    $content = trim($msg['content']);
-                    // Parse inline tool calls (e.g. Qwen format) if not parsed as structured tool_calls
-                    if (preg_match('/<function=([a-zA-Z0-9_-]+)>/', $content, $fnMatch)) {
-                        $toolName = $fnMatch[1];
-                        $toolArgs = [];
-                        if (preg_match_all('/<parameter=([a-zA-Z0-9_-]+)>\s*(.*?)\s*<\/parameter>/s', $content, $paramMatches, PREG_SET_ORDER)) {
-                            foreach ($paramMatches as $pm) {
-                                $val = trim($pm[2]);
-                                if (is_numeric($val)) {
-                                    $val = strpos($val, '.') !== false ? (float)$val : (int)$val;
-                                }
-                                $toolArgs[$pm[1]] = $val;
-                            }
-                        }
-                        require_once __DIR__ . '/MCPService.php';
-                        $mcp = new MCPService();
-                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                        try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                            $executedCalls = [$dispatchResult];
-                        } catch (Throwable $e) {
-                            $executedCalls = [['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()]];
-                        }
-                        $summary = self::summarizeToolResults($executedCalls);
-                        return [
-                            'success' => true,
-                            'answer' => $summary,
-                            'model' => $model,
-                            'tool_calls' => $executedCalls
-                        ];
-                    }
-
-                    if (!empty($content)) {
-                        return [
-                            'success' => true,
-                            'answer' => $content,
-                            'model' => $model,
-                            'tool_calls' => []
-                        ];
-                    }
+                if (!empty($content)) {
+                    return [
+                        'success' => true,
+                        'answer' => $content,
+                        'model' => $model,
+                        'tool_calls' => []
+                    ];
                 }
             }
         }
         return ['success' => false, 'error' => 'Groq inference failed'];
     }
 
-    private function callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['qwen/qwen3.8-27b'], array $tools = [], $bookId = null) {
+    private function callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['qwen/qwen3.8-27b'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
         $url = "https://api.groq.com/openai/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -941,6 +1538,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         foreach ($models as $model) {
             $accumulated = "";
             $toolCalls = [];
+            $meta = [];
             $payload = [
                 'model' => $model,
                 'temperature' => 0.4,
@@ -956,74 +1554,95 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 'Content-Type: application/json',
                 'Authorization: Bearer ' . $this->groqApiKey
             ];
-            $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated, $toolCalls);
-            if ($res) {
-                if (!empty($toolCalls)) {
-                    require_once __DIR__ . '/MCPService.php';
-                    $mcp = new MCPService();
-                    $executedCalls = [];
-                    $stepMessages = $messages;
+            $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated, $toolCalls, $meta);
+            $httpCode = $meta['http_code'] ?? 0;
+            $latencyMs = $meta['latency_ms'] ?? 0;
+            $tokensIn = 0;
+            $tokensOut = (int)ceil(strlen($accumulated) / 4);
+
+            if ($httpCode === 429) {
+                self::logAIUsage('groq', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
+                self::logIssue($userId, 'rate_limited', 'HTTP_429_GROQ_STREAM', "Groq stream {$model} rate limit");
+                continue;
+            } elseif (!empty($meta['is_timeout'])) {
+                self::logAIUsage('groq', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
+                self::logIssue($userId, 'timeout', 'TIMEOUT_GROQ_STREAM', "Groq stream {$model} timed out");
+                continue;
+            } elseif (!$res) {
+                $errType = "http_{$httpCode}";
+                self::logAIUsage('groq', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_GROQ_STREAM", "Groq stream {$model} failed: " . ($meta['error'] ?? ''));
+                continue;
+            }
+
+            self::logAIUsage('groq', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
+
+            if (!empty($toolCalls)) {
+                require_once __DIR__ . '/MCPService.php';
+                $mcp = new MCPService();
+                $executedCalls = [];
+                $stepMessages = $messages;
+                $stepMessages[] = [
+                    'role' => 'assistant',
+                    'content' => null,
+                    'tool_calls' => $toolCalls
+                ];
+
+                foreach ($toolCalls as $tc) {
+                    $toolName = $tc['function']['name'] ?? '';
+                    $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
+                    try {
+                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
+                        $executedCalls[] = $dispatchResult;
+                        $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
+                    } catch (Throwable $e) {
+                        $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
+                        $resStr = json_encode(['error' => $e->getMessage()]);
+                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
+                    }
                     $stepMessages[] = [
-                        'role' => 'assistant',
-                        'content' => null,
-                        'tool_calls' => $toolCalls
-                    ];
-
-                    foreach ($toolCalls as $tc) {
-                        $toolName = $tc['function']['name'] ?? '';
-                        $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
-                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                        try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                            $executedCalls[] = $dispatchResult;
-                            $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
-                        } catch (Throwable $e) {
-                            $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
-                            $resStr = json_encode(['error' => $e->getMessage()]);
-                        }
-                        $stepMessages[] = [
-                            'role' => 'tool',
-                            'tool_call_id' => $tc['id'],
-                            'content' => $resStr
-                        ];
-                    }
-
-                    $synthPayload = [
-                        'model' => $model,
-                        'temperature' => 0.4,
-                        'max_tokens' => 4096,
-                        'stream' => true,
-                        'messages' => $stepMessages
-                    ];
-                    $synthAccumulated = "";
-                    $synthToolCalls = [];
-                    $this->httpStream($url, $synthPayload, $headers, $onToken, $synthAccumulated, $synthToolCalls);
-                    $finalText = !empty($synthAccumulated) ? $synthAccumulated : self::summarizeToolResults($executedCalls);
-                    if (empty($synthAccumulated) && is_callable($onToken)) {
-                        $onToken($finalText);
-                    }
-                    return [
-                        'success' => true,
-                        'answer' => $finalText,
-                        'model' => $model,
-                        'tool_calls' => $executedCalls
+                        'role' => 'tool',
+                        'tool_call_id' => $tc['id'],
+                        'content' => $resStr
                     ];
                 }
 
-                if (!empty($accumulated)) {
-                    return [
-                        'success' => true,
-                        'answer' => $accumulated,
-                        'model' => $model,
-                        'tool_calls' => []
-                    ];
+                $synthPayload = [
+                    'model' => $model,
+                    'temperature' => 0.4,
+                    'max_tokens' => 4096,
+                    'stream' => true,
+                    'messages' => $stepMessages
+                ];
+                $synthAccumulated = "";
+                $synthToolCalls = [];
+                $this->httpStream($url, $synthPayload, $headers, $onToken, $synthAccumulated, $synthToolCalls);
+                $finalText = !empty($synthAccumulated) ? $synthAccumulated : self::summarizeToolResults($executedCalls);
+                if (empty($synthAccumulated) && is_callable($onToken)) {
+                    $onToken($finalText);
                 }
+                return [
+                    'success' => true,
+                    'answer' => $finalText,
+                    'model' => $model,
+                    'tool_calls' => $executedCalls
+                ];
+            }
+
+            if (!empty($accumulated)) {
+                return [
+                    'success' => true,
+                    'answer' => $accumulated,
+                    'model' => $model,
+                    'tool_calls' => []
+                ];
             }
         }
         return ['success' => false];
     }
 
-    private function callOpenRouterModels($systemPrompt, $userPrompt, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, $includeReasoning = false, array $tools = [], $bookId = null) {
+    private function callOpenRouterModels($systemPrompt, $userPrompt, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, $includeReasoning = false, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
         $url = "https://openrouter.ai/api/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -1051,81 +1670,102 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 'X-Title: Verbose AI'
             ];
             $res = $this->httpPost($url, $payload, $headers);
-            if ($res['success']) {
-                $msg = $res['data']['choices'][0]['message'] ?? null;
-                if (!empty($msg['tool_calls'])) {
-                    // Tool call detected
-                    require_once __DIR__ . '/MCPService.php';
-                    $mcp = new MCPService();
-                    $executedCalls = [];
-                    $stepMessages = $messages;
-                    $stepMessages[] = $msg;
+            $httpCode = $res['code'] ?? 0;
+            $latencyMs = $res['latency_ms'] ?? 0;
+            $tokensIn = $res['tokens_in'] ?? 0;
+            $tokensOut = $res['tokens_out'] ?? 0;
 
-                    foreach ($msg['tool_calls'] as $tc) {
-                        $toolName = $tc['function']['name'] ?? '';
-                        $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
-                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                        try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                            $executedCalls[] = $dispatchResult;
-                            $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
-                        } catch (Throwable $e) {
-                            $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
-                            $resStr = json_encode(['error' => $e->getMessage()]);
-                        }
-                        $stepMessages[] = [
-                            'role' => 'tool',
-                            'tool_call_id' => $tc['id'],
-                            'content' => $resStr
-                        ];
+            if ($httpCode === 429) {
+                self::logAIUsage('openrouter', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
+                self::logIssue($userId, 'rate_limited', 'HTTP_429_OPENROUTER', "OpenRouter model {$model} rate limit");
+                continue;
+            } elseif (!empty($res['is_timeout'])) {
+                self::logAIUsage('openrouter', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
+                self::logIssue($userId, 'timeout', 'TIMEOUT_OPENROUTER', "OpenRouter model {$model} timed out after {$latencyMs}ms");
+                continue;
+            } elseif (!$res['success']) {
+                $errType = "http_{$httpCode}";
+                self::logAIUsage('openrouter', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_OPENROUTER", "OpenRouter model {$model} failed: " . ($res['error'] ?? ''));
+                continue;
+            }
+
+            self::logAIUsage('openrouter', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
+
+            $msg = $res['data']['choices'][0]['message'] ?? null;
+            if (!empty($msg['tool_calls'])) {
+                // Tool call detected
+                require_once __DIR__ . '/MCPService.php';
+                $mcp = new MCPService();
+                $executedCalls = [];
+                $stepMessages = $messages;
+                $stepMessages[] = $msg;
+
+                foreach ($msg['tool_calls'] as $tc) {
+                    $toolName = $tc['function']['name'] ?? '';
+                    $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
+                    try {
+                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
+                        $executedCalls[] = $dispatchResult;
+                        $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
+                    } catch (Throwable $e) {
+                        $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
+                        $resStr = json_encode(['error' => $e->getMessage()]);
+                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
                     }
-
-                    $synthPayload = [
-                        'model' => $model,
-                        'temperature' => $temperature,
-                        'max_tokens' => $maxTokens,
-                        'messages' => $stepMessages
+                    $stepMessages[] = [
+                        'role' => 'tool',
+                        'tool_call_id' => $tc['id'],
+                        'content' => $resStr
                     ];
-                    $synthRes = $this->httpPost($url, $synthPayload, $headers);
-                    if ($synthRes['success'] && isset($synthRes['data']['choices'][0]['message']['content'])) {
-                        $msg2 = $synthRes['data']['choices'][0]['message'];
-                        $content = trim($msg2['content'] ?? '');
-                        $reasoning = trim($msg2['reasoning'] ?? '');
-                        if (!empty($reasoning)) {
-                            $content = "<think>\n" . $reasoning . "\n</think>\n\n" . $content;
-                        }
-                        return [
-                            'success' => true,
-                            'answer' => $content,
-                            'model' => $model,
-                            'tool_calls' => $executedCalls
-                        ];
-                    }
                 }
 
-                if (isset($msg['content'])) {
-                    $content = trim($msg['content'] ?? '');
-                    $reasoning = trim($msg['reasoning'] ?? '');
-
+                $synthPayload = [
+                    'model' => $model,
+                    'temperature' => $temperature,
+                    'max_tokens' => $maxTokens,
+                    'messages' => $stepMessages
+                ];
+                $synthRes = $this->httpPost($url, $synthPayload, $headers);
+                if ($synthRes['success'] && isset($synthRes['data']['choices'][0]['message']['content'])) {
+                    $msg2 = $synthRes['data']['choices'][0]['message'];
+                    $content = trim($msg2['content'] ?? '');
+                    $reasoning = trim($msg2['reasoning'] ?? '');
                     if (!empty($reasoning)) {
                         $content = "<think>\n" . $reasoning . "\n</think>\n\n" . $content;
                     }
+                    return [
+                        'success' => true,
+                        'answer' => $content,
+                        'model' => $model,
+                        'tool_calls' => $executedCalls
+                    ];
+                }
+            }
 
-                    if (!empty($content)) {
-                        return [
-                            'success' => true,
-                            'answer' => $content,
-                            'model' => $model,
-                            'tool_calls' => []
-                        ];
-                    }
+            if (isset($msg['content'])) {
+                $content = trim($msg['content'] ?? '');
+                $reasoning = trim($msg['reasoning'] ?? '');
+
+                if (!empty($reasoning)) {
+                    $content = "<think>\n" . $reasoning . "\n</think>\n\n" . $content;
+                }
+
+                if (!empty($content)) {
+                    return [
+                        'success' => true,
+                        'answer' => $content,
+                        'model' => $model,
+                        'tool_calls' => []
+                    ];
                 }
             }
         }
         return ['success' => false, 'error' => 'OpenRouter inference failed'];
     }
 
-    private function callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], array $tools = [], $bookId = null) {
+    private function callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
         $url = "https://openrouter.ai/api/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -1133,6 +1773,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         foreach ($models as $model) {
             $accumulated = "";
             $toolCalls = [];
+            $meta = [];
             $payload = [
                 'model' => $model,
                 'temperature' => 0.4,
@@ -1150,74 +1791,95 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 'HTTP-Referer: https://verboseai.vercel.app',
                 'X-Title: Verbose AI'
             ];
-            $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated, $toolCalls);
-            if ($res) {
-                if (!empty($toolCalls)) {
-                    require_once __DIR__ . '/MCPService.php';
-                    $mcp = new MCPService();
-                    $executedCalls = [];
-                    $stepMessages = $messages;
+            $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated, $toolCalls, $meta);
+            $httpCode = $meta['http_code'] ?? 0;
+            $latencyMs = $meta['latency_ms'] ?? 0;
+            $tokensIn = 0;
+            $tokensOut = (int)ceil(strlen($accumulated) / 4);
+
+            if ($httpCode === 429) {
+                self::logAIUsage('openrouter', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
+                self::logIssue($userId, 'rate_limited', 'HTTP_429_OPENROUTER_STREAM', "OpenRouter stream {$model} rate limit");
+                continue;
+            } elseif (!empty($meta['is_timeout'])) {
+                self::logAIUsage('openrouter', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
+                self::logIssue($userId, 'timeout', 'TIMEOUT_OPENROUTER_STREAM', "OpenRouter stream {$model} timed out");
+                continue;
+            } elseif (!$res) {
+                $errType = "http_{$httpCode}";
+                self::logAIUsage('openrouter', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_OPENROUTER_STREAM", "OpenRouter stream {$model} failed: " . ($meta['error'] ?? ''));
+                continue;
+            }
+
+            self::logAIUsage('openrouter', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
+
+            if (!empty($toolCalls)) {
+                require_once __DIR__ . '/MCPService.php';
+                $mcp = new MCPService();
+                $executedCalls = [];
+                $stepMessages = $messages;
+                $stepMessages[] = [
+                    'role' => 'assistant',
+                    'content' => null,
+                    'tool_calls' => $toolCalls
+                ];
+
+                foreach ($toolCalls as $tc) {
+                    $toolName = $tc['function']['name'] ?? '';
+                    $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
+                    try {
+                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
+                        $executedCalls[] = $dispatchResult;
+                        $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
+                    } catch (Throwable $e) {
+                        $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
+                        $resStr = json_encode(['error' => $e->getMessage()]);
+                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
+                    }
                     $stepMessages[] = [
-                        'role' => 'assistant',
-                        'content' => null,
-                        'tool_calls' => $toolCalls
-                    ];
-
-                    foreach ($toolCalls as $tc) {
-                        $toolName = $tc['function']['name'] ?? '';
-                        $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
-                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                        try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                            $executedCalls[] = $dispatchResult;
-                            $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
-                        } catch (Throwable $e) {
-                            $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
-                            $resStr = json_encode(['error' => $e->getMessage()]);
-                        }
-                        $stepMessages[] = [
-                            'role' => 'tool',
-                            'tool_call_id' => $tc['id'],
-                            'content' => $resStr
-                        ];
-                    }
-
-                    $synthPayload = [
-                        'model' => $model,
-                        'temperature' => 0.4,
-                        'max_tokens' => 4096,
-                        'stream' => true,
-                        'messages' => $stepMessages
-                    ];
-                    $synthAccumulated = "";
-                    $synthToolCalls = [];
-                    $this->httpStream($url, $synthPayload, $headers, $onToken, $synthAccumulated, $synthToolCalls);
-                    $finalText = !empty($synthAccumulated) ? $synthAccumulated : self::summarizeToolResults($executedCalls);
-                    if (empty($synthAccumulated) && is_callable($onToken)) {
-                        $onToken($finalText);
-                    }
-                    return [
-                        'success' => true,
-                        'answer' => $finalText,
-                        'model' => $model,
-                        'tool_calls' => $executedCalls
+                        'role' => 'tool',
+                        'tool_call_id' => $tc['id'],
+                        'content' => $resStr
                     ];
                 }
 
-                if (!empty($accumulated)) {
-                    return [
-                        'success' => true,
-                        'answer' => $accumulated,
-                        'model' => $model,
-                        'tool_calls' => []
-                    ];
+                $synthPayload = [
+                    'model' => $model,
+                    'temperature' => 0.4,
+                    'max_tokens' => 4096,
+                    'stream' => true,
+                    'messages' => $stepMessages
+                ];
+                $synthAccumulated = "";
+                $synthToolCalls = [];
+                $this->httpStream($url, $synthPayload, $headers, $onToken, $synthAccumulated, $synthToolCalls);
+                $finalText = !empty($synthAccumulated) ? $synthAccumulated : self::summarizeToolResults($executedCalls);
+                if (empty($synthAccumulated) && is_callable($onToken)) {
+                    $onToken($finalText);
                 }
+                return [
+                    'success' => true,
+                    'answer' => $finalText,
+                    'model' => $model,
+                    'tool_calls' => $executedCalls
+                ];
+            }
+
+            if (!empty($accumulated)) {
+                return [
+                    'success' => true,
+                    'answer' => $accumulated,
+                    'model' => $model,
+                    'tool_calls' => []
+                ];
             }
         }
         return ['success' => false];
     }
 
-    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-2.5-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null) {
+    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-2.5-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
         $contents = [];
         if (!empty($history) && is_array($history)) {
             $recent = array_slice($history, -10);
@@ -1257,93 +1919,115 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             }
 
             $res = $this->httpPost($url, $payload, ['Content-Type: application/json']);
-            if ($res['success']) {
-                $candidate = $res['data']['candidates'][0] ?? null;
-                $parts = $candidate['content']['parts'] ?? [];
+            $httpCode = $res['code'] ?? 0;
+            $latencyMs = $res['latency_ms'] ?? 0;
+            $tokensIn = $res['tokens_in'] ?? 0;
+            $tokensOut = $res['tokens_out'] ?? 0;
 
-                // Check for functionCall
-                $funcCall = null;
-                foreach ($parts as $p) {
-                    if (!empty($p['functionCall'])) {
-                        $funcCall = $p['functionCall'];
-                        break;
-                    }
+            if ($httpCode === 429) {
+                self::logAIUsage('gemini', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
+                self::logIssue($userId, 'rate_limited', 'HTTP_429_GEMINI', "Gemini model {$model} rate limit");
+                continue;
+            } elseif (!empty($res['is_timeout'])) {
+                self::logAIUsage('gemini', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
+                self::logIssue($userId, 'timeout', 'TIMEOUT_GEMINI', "Gemini model {$model} timed out after {$latencyMs}ms");
+                continue;
+            } elseif (!$res['success']) {
+                $errType = "http_{$httpCode}";
+                self::logAIUsage('gemini', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_GEMINI", "Gemini model {$model} failed: " . ($res['error'] ?? ''));
+                continue;
+            }
+
+            self::logAIUsage('gemini', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
+
+            $candidate = $res['data']['candidates'][0] ?? null;
+            $parts = $candidate['content']['parts'] ?? [];
+
+            // Check for functionCall
+            $funcCall = null;
+            foreach ($parts as $p) {
+                if (!empty($p['functionCall'])) {
+                    $funcCall = $p['functionCall'];
+                    break;
+                }
+            }
+
+            if ($funcCall) {
+                // Autonomous tool call detected
+                $toolName = $funcCall['name'] ?? '';
+                $toolArgs = (array)($funcCall['args'] ?? []);
+                require_once __DIR__ . '/MCPService.php';
+                $mcp = new MCPService();
+                $executedCalls = [];
+
+                $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
+                try {
+                    $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
+                    $executedCalls[] = $dispatchResult;
+                    $toolResultData = $dispatchResult['result'];
+                } catch (Throwable $e) {
+                    $executedCalls[] = [
+                        'success' => false,
+                        'tool' => $toolName,
+                        'args' => $toolArgs,
+                        'error' => $e->getMessage()
+                    ];
+                    $toolResultData = ['error' => $e->getMessage()];
+                    self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
                 }
 
-                if ($funcCall) {
-                    // Autonomous tool call detected
-                    $toolName = $funcCall['name'] ?? '';
-                    $toolArgs = (array)($funcCall['args'] ?? []);
-                    require_once __DIR__ . '/MCPService.php';
-                    $mcp = new MCPService();
-                    $executedCalls = [];
-
-                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                    try {
-                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                        $executedCalls[] = $dispatchResult;
-                        $toolResultData = $dispatchResult['result'];
-                    } catch (Throwable $e) {
-                        $executedCalls[] = [
-                            'success' => false,
-                            'tool' => $toolName,
-                            'args' => $toolArgs,
-                            'error' => $e->getMessage()
-                        ];
-                        $toolResultData = ['error' => $e->getMessage()];
-                    }
-
-                    // Feed functionResponse back to Gemini for final grounded synthesis
-                    $turnContents = $contents;
-                    $turnContents[] = $candidate['content']; // Model's functionCall turn
-                    $turnContents[] = [
-                        'role' => 'user',
-                        'parts' => [
-                            [
-                                'functionResponse' => [
+                // Feed functionResponse back to Gemini for final grounded synthesis
+                $turnContents = $contents;
+                $turnContents[] = $candidate['content']; // Model's functionCall turn
+                $turnContents[] = [
+                    'role' => 'user',
+                    'parts' => [
+                        [
+                            'functionResponse' => [
+                                'name' => $toolName,
+                                'response' => [
                                     'name' => $toolName,
-                                    'response' => [
-                                        'name' => $toolName,
-                                        'content' => $toolResultData
-                                    ]
+                                    'content' => $toolResultData
                                 ]
                             ]
                         ]
-                    ];
+                    ]
+                ];
 
-                    $synthPayload = [
-                        'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
-                        'contents' => $turnContents,
-                        'generationConfig' => [
-                            'temperature' => $temperature,
-                            'maxOutputTokens' => $maxTokens
-                        ]
-                    ];
-                    $synthRes = $this->httpPost($url, $synthPayload, ['Content-Type: application/json']);
-                    if ($synthRes['success'] && !empty($synthRes['answer'])) {
-                        return [
-                            'success' => true,
-                            'answer' => $synthRes['answer'],
-                            'model' => $model,
-                            'tool_calls' => $executedCalls
-                        ];
-                    }
-                }
-
-                if (!empty($res['answer'])) {
+                $synthPayload = [
+                    'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
+                    'contents' => $turnContents,
+                    'generationConfig' => [
+                        'temperature' => $temperature,
+                        'maxOutputTokens' => $maxTokens
+                    ]
+                ];
+                $synthRes = $this->httpPost($url, $synthPayload, ['Content-Type: application/json']);
+                if ($synthRes['success'] && !empty($synthRes['answer'])) {
                     return [
                         'success' => true,
-                        'answer' => $res['answer'],
+                        'answer' => $synthRes['answer'],
                         'model' => $model,
-                        'tool_calls' => []
+                        'tool_calls' => $executedCalls
                     ];
                 }
+            }
+
+            if (!empty($res['answer'])) {
+                return [
+                    'success' => true,
+                    'answer' => $res['answer'],
+                    'model' => $model,
+                    'tool_calls' => []
+                ];
             }
         }
         return ['success' => false, 'error' => 'All Gemini models attempted'];
     }
 
-    private function httpStream($url, $data, $headers, $onToken, &$accumulated, &$toolCalls = []) {
+    private function httpStream($url, $data, $headers, $onToken, &$accumulated, &$toolCalls = [], &$meta = []) {
+        $startTime = microtime(true);
         $ch = curl_init($url);
         curl_setopt($ch, CURLOPT_POST, true);
         $jsonPayload = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -1353,6 +2037,16 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
         $buffer = "";
         $toolCallsMap = [];
+        $responseHeaders = [];
+
+        curl_setopt($ch, CURLOPT_HEADERFUNCTION, function($ch, $header) use (&$responseHeaders) {
+            $len = strlen($header);
+            $parts = explode(':', $header, 2);
+            if (count($parts) === 2) {
+                $responseHeaders[strtolower(trim($parts[0]))] = trim($parts[1]);
+            }
+            return $len;
+        });
 
         curl_setopt($ch, CURLOPT_WRITEFUNCTION, function($ch, $chunk) use (&$buffer, &$accumulated, &$toolCallsMap, $onToken) {
             $buffer .= $chunk;
@@ -1402,8 +2096,24 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         });
 
         $success = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        $curlErrno = curl_errno($ch);
         @curl_close($ch);
+        $latencyMs = (int)round((microtime(true) - $startTime) * 1000);
+
+        if (!empty($responseHeaders)) {
+            self::updateGroqQuotaHeaders($responseHeaders);
+        }
+
+        $meta = [
+            'http_code' => $code,
+            'latency_ms' => $latencyMs,
+            'error' => $err,
+            'is_timeout' => ($curlErrno === CURLE_OPERATION_TIMEDOUT || $curlErrno === 28),
+            'headers' => $responseHeaders
+        ];
+
         if (!$success || $code < 200 || $code >= 300) {
             return false;
         }
@@ -1412,6 +2122,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
     }
 
     private function httpPost($url, $data, $headers) {
+        $startTime = microtime(true);
         $ch = curl_init($url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_POST, true);
@@ -1420,20 +2131,85 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
         curl_setopt($ch, CURLOPT_TIMEOUT, 20);
         curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
-        $raw = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $err = curl_error($ch);
-        @curl_close($ch);
+        
+        $responseHeaders = [];
+        curl_setopt($ch, CURLOPT_HEADERFUNCTION, function($ch, $header) use (&$responseHeaders) {
+            $len = strlen($header);
+            $parts = explode(':', $header, 2);
+            if (count($parts) === 2) {
+                $responseHeaders[strtolower(trim($parts[0]))] = trim($parts[1]);
+            }
+            return $len;
+        });
 
-        if ($err) return ['success' => false, 'error' => $err];
+        $raw = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        $curlErrno = curl_errno($ch);
+        @curl_close($ch);
+        $latencyMs = (int)round((microtime(true) - $startTime) * 1000);
+
+        if (!empty($responseHeaders)) {
+            self::updateGroqQuotaHeaders($responseHeaders);
+        }
+
+        if ($err) {
+            return [
+                'success' => false,
+                'error' => $err,
+                'code' => $httpCode,
+                'is_timeout' => ($curlErrno === CURLE_OPERATION_TIMEDOUT || $curlErrno === 28),
+                'latency_ms' => $latencyMs,
+                'headers' => $responseHeaders
+            ];
+        }
+
         $json = json_decode($raw, true);
+        $tokensIn = 0;
+        $tokensOut = 0;
+        if (isset($json['usage'])) {
+            $tokensIn = (int)($json['usage']['prompt_tokens'] ?? 0);
+            $tokensOut = (int)($json['usage']['completion_tokens'] ?? 0);
+        } elseif (isset($json['usageMetadata'])) {
+            $tokensIn = (int)($json['usageMetadata']['promptTokenCount'] ?? 0);
+            $tokensOut = (int)($json['usageMetadata']['candidatesTokenCount'] ?? 0);
+        }
+
         if ($httpCode >= 200 && $httpCode < 300) {
             if (isset($json['candidates'][0]['content']['parts'][0]['text'])) {
-                return ['success' => true, 'answer' => $json['candidates'][0]['content']['parts'][0]['text'], 'data' => $json];
+                return [
+                    'success' => true,
+                    'answer' => $json['candidates'][0]['content']['parts'][0]['text'],
+                    'data' => $json,
+                    'code' => $httpCode,
+                    'latency_ms' => $latencyMs,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'headers' => $responseHeaders
+                ];
             }
-            return ['success' => true, 'data' => $json];
+            return [
+                'success' => true,
+                'data' => $json,
+                'code' => $httpCode,
+                'latency_ms' => $latencyMs,
+                'tokens_in' => $tokensIn,
+                'tokens_out' => $tokensOut,
+                'headers' => $responseHeaders
+            ];
         }
-        return ['success' => false, 'error' => "API error status: {$httpCode}", 'code' => $httpCode, 'raw' => $raw, 'data' => $json];
+
+        return [
+            'success' => false,
+            'error' => "API error status: {$httpCode}",
+            'code' => $httpCode,
+            'raw' => $raw,
+            'data' => $json,
+            'latency_ms' => $latencyMs,
+            'tokens_in' => $tokensIn,
+            'tokens_out' => $tokensOut,
+            'headers' => $responseHeaders
+        ];
     }
 
     private function synthesizeLocalGroundedAnswer($query, $citations, $mode = 'ask', $scannedTranscription = null) {

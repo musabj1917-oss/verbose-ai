@@ -37,6 +37,26 @@ if ($uri === '/api' || $uri === '/api.php') {
     exit;
 }
 
+// Client-side Analytics & Event Tracking (Consent-based, bot-filtered, rate-limited)
+if ($uri === '/api/track' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Content-Type: application/json; charset=utf-8');
+    require_once __DIR__ . '/../src/AnalyticsService.php';
+    require_once __DIR__ . '/../src/AuthService.php';
+
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $events = $input['events'] ?? ($input['event'] ? [$input['event']] : []);
+    if (!is_array($events)) $events = [];
+
+    $vid = $_COOKIE['verbose_vid'] ?? ($input['vid'] ?? null);
+    $currentUser = AuthService::getCurrentUserProfile();
+    $userId = $currentUser['id'] ?? null;
+
+    $tracked = AnalyticsService::trackEvents($vid, $userId, $events);
+    echo json_encode(['success' => true, 'tracked' => $tracked]);
+    exit;
+}
+
 require_once __DIR__ . '/../src/AuthService.php';
 
 // =========================================================================
@@ -181,6 +201,13 @@ if ($uri === '/auth/google/callback') {
     }
     $res = AuthService::handleGoogleCallback($code, $state);
     if ($res['success']) {
+        if (!empty($_COOKIE['verbose_vid'])) {
+            require_once __DIR__ . '/../src/AnalyticsService.php';
+            $uid = AuthService::getCurrentUserId();
+            if ($uid) {
+                AnalyticsService::linkUserVid($uid, $_COOKIE['verbose_vid']);
+            }
+        }
         header('Location: /app');
         exit;
     } else {
@@ -224,10 +251,15 @@ if ($uri === '/login' || $uri === '/signup' || $uri === '/auth') {
 
 $currentUser = AuthService::getCurrentUser();
 
-// Admin Panel - requires verified session
+// Admin Panel - requires verified session and admin authorization
 if ($uri === '/admin' || $uri === '/admin.php') {
     if (!$currentUser) {
         header('Location: /login');
+        exit;
+    }
+    if (!AuthService::isAdmin($currentUser)) {
+        http_response_code(403);
+        echo "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>403 Forbidden - Verbose AI</title><style>body{background:#000;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;box-sizing:border-box;}div{text-align:center;max-width:480px;border:1px solid #333;padding:40px 24px;border-radius:6px;background:#0d0d0d;}h1{font-size:20px;font-weight:700;margin:0 0 12px 0;letter-spacing:-0.02em;color:#ff4444;}p{color:#888;font-size:13px;line-height:1.6;margin:0 0 24px 0;}a{display:inline-block;padding:8px 16px;background:#fff;color:#000;text-decoration:none;font-size:12px;font-weight:600;border-radius:4px;}</style></head><body><div><h1>[403] ACCESS DENIED</h1><p>Account <strong>" . htmlspecialchars($currentUser) . "</strong> is not authorized to access the Verbose AI administrative panel. Only designated administrator emails (ADMIN_EMAILS) are permitted.</p><a href='/'>Return to Verbose AI</a></div></body></html>";
         exit;
     }
     require __DIR__ . '/../templates/admin.php';

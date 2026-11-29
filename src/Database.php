@@ -47,10 +47,13 @@ class Database {
                 self::$pdo = new PDO($dsn, $user, $pass, [
                     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                    PDO::ATTR_TIMEOUT => 20
+                    PDO::ATTR_TIMEOUT => 20,
+                    PDO::ATTR_EMULATE_PREPARES => true
                 ]);
                 self::$pdo->exec("CREATE EXTENSION IF NOT EXISTS vector;");
                 self::ensureMcpServersTable(self::$pdo);
+                self::ensureAIOverviewTables(self::$pdo);
+                self::ensureAnalyticsTables(self::$pdo);
                 return self::$pdo;
             } catch (Exception $e) {
                 if ($attempt === 3) {
@@ -148,6 +151,102 @@ class Database {
             self::$mcpServersEnsured = true;
         } catch (Exception $e) {
             error_log("Failed to ensure mcp_servers table: " . $e->getMessage());
+        }
+    }
+
+    private static bool $aiOverviewEnsured = false;
+    private static bool $analyticsEnsured = false;
+
+    public static function ensureAIOverviewTables($pdo) {
+        if (self::$aiOverviewEnsured || !$pdo) return;
+        try {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS ai_usage_log (
+                    id SERIAL PRIMARY KEY,
+                    ts TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    provider VARCHAR(50) NOT NULL,
+                    model VARCHAR(100) NOT NULL,
+                    tier VARCHAR(20) DEFAULT 'medium',
+                    user_id INT,
+                    status VARCHAR(20) NOT NULL,
+                    http_code INT DEFAULT 200,
+                    latency_ms INT DEFAULT 0,
+                    tokens_in INT DEFAULT 0,
+                    tokens_out INT DEFAULT 0,
+                    error_type VARCHAR(100)
+                );
+                CREATE INDEX IF NOT EXISTS idx_ai_usage_ts ON ai_usage_log(ts);
+                CREATE INDEX IF NOT EXISTS idx_ai_usage_provider ON ai_usage_log(provider);
+                CREATE INDEX IF NOT EXISTS idx_ai_usage_status ON ai_usage_log(status);
+                CREATE INDEX IF NOT EXISTS idx_ai_usage_tier ON ai_usage_log(tier);
+                CREATE INDEX IF NOT EXISTS idx_ai_usage_user ON ai_usage_log(user_id);
+
+                CREATE TABLE IF NOT EXISTS issue_log (
+                    id SERIAL PRIMARY KEY,
+                    user_id INT,
+                    type VARCHAR(50) NOT NULL,
+                    short_error_code VARCHAR(100) NOT NULL,
+                    details TEXT,
+                    ts TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_issue_log_ts ON issue_log(ts);
+                CREATE INDEX IF NOT EXISTS idx_issue_log_type ON issue_log(type);
+                CREATE INDEX IF NOT EXISTS idx_issue_log_user ON issue_log(user_id);
+
+                CREATE TABLE IF NOT EXISTS ai_summary_cache (
+                    id SERIAL PRIMARY KEY,
+                    time_range VARCHAR(20) NOT NULL,
+                    summary TEXT NOT NULL,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_ai_summary_created_at ON ai_summary_cache(created_at);
+
+                CREATE TABLE IF NOT EXISTS provider_quota_state (
+                    provider VARCHAR(50) PRIMARY KEY,
+                    limit_requests INT,
+                    remaining_requests INT,
+                    limit_tokens INT,
+                    remaining_tokens INT,
+                    reset_at TIMESTAMP WITH TIME ZONE,
+                    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                );
+            ");
+            self::$aiOverviewEnsured = true;
+        } catch (Exception $e) {
+            error_log("Failed to ensure ai_overview tables: " . $e->getMessage());
+        }
+    }
+
+    public static function ensureAnalyticsTables($pdo) {
+        if (self::$analyticsEnsured || !$pdo) return;
+        try {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS analytics_events (
+                    id SERIAL PRIMARY KEY,
+                    ts TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    vid VARCHAR(64) NOT NULL,
+                    user_id INT,
+                    event_type VARCHAR(50) NOT NULL,
+                    event_data JSONB
+                );
+                CREATE INDEX IF NOT EXISTS idx_analytics_ts ON analytics_events(ts);
+                CREATE INDEX IF NOT EXISTS idx_analytics_vid ON analytics_events(vid);
+                CREATE INDEX IF NOT EXISTS idx_analytics_user ON analytics_events(user_id);
+                CREATE INDEX IF NOT EXISTS idx_analytics_type ON analytics_events(event_type);
+
+                CREATE TABLE IF NOT EXISTS user_visitor_links (
+                    id SERIAL PRIMARY KEY,
+                    user_id INT NOT NULL,
+                    vid VARCHAR(64) NOT NULL,
+                    linked_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    CONSTRAINT uq_user_vid UNIQUE (user_id, vid)
+                );
+                CREATE INDEX IF NOT EXISTS idx_uv_links_vid ON user_visitor_links(vid);
+                CREATE INDEX IF NOT EXISTS idx_uv_links_user ON user_visitor_links(user_id);
+            ");
+            self::$analyticsEnsured = true;
+        } catch (Exception $e) {
+            error_log("Failed to ensure analytics tables: " . $e->getMessage());
         }
     }
 }

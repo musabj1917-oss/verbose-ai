@@ -440,6 +440,44 @@ class AuthService {
     }
 
     /**
+     * Get list of authorized admin emails from ADMIN_EMAILS environment variable
+     */
+    public static function getAdminEmails(): array {
+        $raw = Config::get('ADMIN_EMAILS');
+        if (empty($raw)) {
+            // Default administrator account
+            return ['musabj1917@gmail.com'];
+        }
+        $emails = array_map('trim', explode(',', strtolower($raw)));
+        $valid = array_values(array_filter($emails, function($e) {
+            return !empty($e) && filter_var($e, FILTER_VALIDATE_EMAIL);
+        }));
+        return !empty($valid) ? $valid : ['musabj1917@gmail.com'];
+    }
+
+    /**
+     * Verify if a user email (or current authenticated session) is an authorized admin
+     */
+    public static function isAdmin(?string $email = null): bool {
+        if ($email === null) {
+            $email = self::getCurrentUser();
+        }
+        if (empty($email)) {
+            return false;
+        }
+        $adminEmails = self::getAdminEmails();
+        return in_array(strtolower(trim($email)), $adminEmails, true);
+    }
+
+    /**
+     * Get verified user ID for current authenticated session
+     */
+    public static function getCurrentUserId(): ?int {
+        $profile = self::getCurrentUserProfile();
+        return isset($profile['id']) ? (int)$profile['id'] : null;
+    }
+
+    /**
      * Get full user profile for current authenticated session
      */
     public static function getCurrentUserProfile(): ?array {

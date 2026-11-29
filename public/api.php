@@ -284,6 +284,13 @@ if ($action === 'auth') {
     $password = $input['password'] ?? '';
     $mode = $input['mode'] ?? 'signin';
     $result = AuthService::handleAuth($email, $password, $mode);
+    if (!empty($result['success']) && !empty($_COOKIE['verbose_vid'])) {
+        require_once __DIR__ . '/../src/AnalyticsService.php';
+        $uid = AuthService::getCurrentUserId();
+        if ($uid) {
+            AnalyticsService::linkUserVid($uid, $_COOKIE['verbose_vid']);
+        }
+    }
     echo json_encode($result);
     exit;
 }
@@ -538,6 +545,62 @@ if ($action === 'save_mcp_oauth_settings') {
     exit;
 }
 
+// =========================================================================
+// Administrator Telemetry & Reliability Endpoints (Server-Guarded)
+// =========================================================================
+if ($action === 'admin_ai_overview') {
+    $userEmail = AuthService::getCurrentUser();
+    if (!AuthService::isAdmin($userEmail)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Forbidden']);
+        exit;
+    }
+    echo json_encode(AIService::getAIOverviewData());
+    exit;
+}
+
+if ($action === 'admin_ai_summary') {
+    $userEmail = AuthService::getCurrentUser();
+    if (!AuthService::isAdmin($userEmail)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Forbidden']);
+        exit;
+    }
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $range = $input['range'] ?? ($_GET['range'] ?? '24h');
+    echo json_encode(AIService::generateIssueSummary($range));
+    exit;
+}
+
+if ($action === 'admin_usage') {
+    $userEmail = AuthService::getCurrentUser();
+    if (!AuthService::isAdmin($userEmail)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Forbidden']);
+        exit;
+    }
+    require_once __DIR__ . '/../src/AnalyticsService.php';
+    echo json_encode(AnalyticsService::getUsageData());
+    exit;
+}
+
+if ($action === 'admin_purge_analytics') {
+    $userEmail = AuthService::getCurrentUser();
+    if (!AuthService::isAdmin($userEmail)) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Forbidden']);
+        exit;
+    }
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $days = intval($input['days'] ?? ($_GET['days'] ?? 180));
+    require_once __DIR__ . '/../src/AnalyticsService.php';
+    $purged = AnalyticsService::purgeOldEvents($days);
+    echo json_encode(['success' => true, 'purged' => $purged]);
+    exit;
+}
+
 if ($action === 'query' || $action === 'scan_image') {
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
     $bookId = $input['book_id'] ?? null;
@@ -617,11 +680,12 @@ if ($action === 'query' || $action === 'scan_image') {
             ob_end_flush();
         }
 
+        $userId = $currentUser['id'] ?? null;
         $result = $aiService->streamGroundedAnswer($query, $bookTitle, $citations, $mode, function($token) {
             echo "data: " . json_encode(['token' => $token]) . "\n\n";
             @ob_flush();
             flush();
-        }, $scannedTranscription, $history, $tier, null, $bookId);
+        }, $scannedTranscription, $history, $tier, null, $bookId, $userId);
 
         $finalProvider = $result['provider'] ?? AIService::getCustomModelName('', $tier, 'thinker');
         if (!empty($visionProvider)) {
@@ -650,7 +714,8 @@ if ($action === 'query' || $action === 'scan_image') {
     }
 
     // Role 2: Thinker - Standard Non-Streamed Grounded Discourse
-    $result = $aiService->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier, null, $bookId);
+    $userId = $currentUser['id'] ?? null;
+    $result = $aiService->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier, null, $bookId, $userId);
 
     $finalProvider = $result['provider'] ?? AIService::getCustomModelName('', $tier, 'thinker');
     if (!empty($visionProvider)) {

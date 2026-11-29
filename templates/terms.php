@@ -41,4 +41,5 @@ footer a{margin:0 8px}
 <p><a href="mailto:musabj1917@gmail.com">musabj1917@gmail.com</a></p>
 </main>
 <footer><a href="/">Home</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a></footer>
+<script src="/js/tracker.js"></script>
 </body></html>
