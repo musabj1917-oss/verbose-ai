@@ -598,7 +598,7 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
           </div>
 
           <div style="font-size: 0.78rem; line-height: 1.5; color: var(--text-muted); margin-bottom: 12px;">
-            Transfer Birr via Telebirr (e.g. <strong>10 Birr</strong> = 1,000 credits, or <strong>100 Birr</strong> = 1-Week Premium Plan with 50,000 tokens), then enter your official Telebirr <strong>Transaction ID / Reference</strong> below. Verified directly against Ethio Telecom's transaction portal.
+            Transfer Birr to Telebirr phone <strong><?= htmlspecialchars(Config::get('TELEBIRR_RECEIVER_PHONE') ?: '092452450') ?></strong> (e.g. <strong>10 Birr</strong> = 1,000 credits, <strong>100 Birr</strong> = 1-Week Premium, <strong>400 Birr</strong> = 4-Week Premium), then enter your official Telebirr <strong>Transaction ID</strong> below or attach a receipt screenshot.
           </div>
 
           <form id="telebirr-verify-form" style="display: flex; flex-direction: column; gap: 8px;">

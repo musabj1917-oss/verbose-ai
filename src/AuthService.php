@@ -1208,15 +1208,18 @@ Only output the raw JSON object, no explanation.';
         }
 
         // Validate receiver phone if configured in environment
-        $configuredReceiver = Config::get('TELEBIRR_RECEIVER_PHONE') ?: Config::get('TELEBIRR_PHONE');
+        $configuredReceiver = Config::get('TELEBIRR_RECEIVER_PHONE') ?: Config::get('TELEBIRR_PHONE') ?: '092452450';
         if (!empty($configuredReceiver) && !empty($receiverPhone)) {
             $cleanConf = preg_replace('/[^0-9]/', '', $configuredReceiver);
             $cleanRecv = preg_replace('/[^0-9]/', '', $receiverPhone);
-            // Check suffix match (e.g. 911223344)
-            if (substr($cleanConf, -9) !== substr($cleanRecv, -9)) {
+            // Match against last 8 or 9 digits to handle leading 0 or 251 prefix variations
+            $minLen = min(strlen($cleanConf), strlen($cleanRecv), 8);
+            $subConf = substr($cleanConf, -$minLen);
+            $subRecv = substr($cleanRecv, -$minLen);
+            if ($subConf !== $subRecv) {
                 return [
                     'success' => false,
-                    'error' => "This transaction was not sent to the app's Telebirr account. Receiver detected: {$receiverPhone}."
+                    'error' => "This transaction was not sent to the app's Telebirr account ({$configuredReceiver}). Receiver detected: {$receiverPhone}."
                 ];
             }
         }
