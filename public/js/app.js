@@ -2592,16 +2592,36 @@ document.addEventListener('DOMContentLoaded', () => {
     createNewChat();
   }
 
-  // Telebirr Premium Verification Handler (100 Birr / 1 Week)
+  // Telebirr Premium & Credit Verification Handler (100 Birr = 1 Wk, 400 Birr = 4 Wks)
   const telebirrForm = document.getElementById('telebirr-verify-form');
   const telebirrInput = document.getElementById('telebirr-tx-input');
+  const telebirrAmountInput = document.getElementById('telebirr-amount-input');
+  const telebirrFileInput = document.getElementById('telebirr-receipt-file');
+  const telebirrFileLabel = document.getElementById('telebirr-file-label');
   const telebirrBtn = document.getElementById('btn-verify-telebirr');
   const telebirrStatus = document.getElementById('telebirr-status-msg');
+
+  let attachedReceiptBase64 = null;
+
+  telebirrFileInput?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      attachedReceiptBase64 = evt.target.result;
+      if (telebirrFileLabel) {
+        telebirrFileLabel.textContent = `✓ Receipt attached (${file.name})`;
+        telebirrFileLabel.style.color = '#ffd166';
+      }
+    };
+    reader.readAsDataURL(file);
+  });
 
   telebirrForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const txId = telebirrInput?.value.trim().toUpperCase();
-    if (!txId) return;
+    const claimedAmt = parseFloat(telebirrAmountInput?.value || '0');
+    if (!txId && !attachedReceiptBase64) return;
 
     if (telebirrBtn) {
       telebirrBtn.disabled = true;
@@ -2610,28 +2630,31 @@ document.addEventListener('DOMContentLoaded', () => {
     if (telebirrStatus) {
       telebirrStatus.style.display = 'block';
       telebirrStatus.style.color = '#ffd166';
-      telebirrStatus.textContent = 'Querying official Ethio Telecom portal for receipt ' + txId + '...';
+      telebirrStatus.textContent = 'Verifying Telebirr transaction ' + (txId || '') + '...';
     }
 
     try {
       const res = await fetch('/api.php?action=verify_telebirr', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transaction_id: txId })
+        body: JSON.stringify({
+          transaction_id: txId,
+          amount: claimedAmt,
+          receipt_image: attachedReceiptBase64
+        })
       });
       const data = await res.json();
       if (data.success) {
         if (telebirrStatus) {
           telebirrStatus.style.color = '#7be87b';
-          telebirrStatus.textContent = data.message || '1-Week Premium activated successfully!';
+          telebirrStatus.textContent = data.message || 'Payment verified successfully!';
         }
         window.SFX?.playReplyChime();
-        // Refresh quota badge & reload after short delay
-        setTimeout(() => { window.location.reload(); }, 1600);
+        setTimeout(() => { window.location.reload(); }, 1800);
       } else {
         if (telebirrStatus) {
           telebirrStatus.style.color = '#ff7b7b';
-          telebirrStatus.textContent = data.error || 'Verification failed. Please check the code and try again.';
+          telebirrStatus.textContent = data.error || 'Verification failed. Please check details and try again.';
         }
         window.SFX?.playBlip(300, 0.08);
       }
@@ -2643,7 +2666,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       if (telebirrBtn) {
         telebirrBtn.disabled = false;
-        telebirrBtn.textContent = 'Claim Credits';
+        telebirrBtn.textContent = 'Claim';
       }
     }
   });

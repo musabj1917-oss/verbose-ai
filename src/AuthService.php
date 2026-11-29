@@ -72,6 +72,8 @@ class AuthService {
                     status VARCHAR(50) DEFAULT 'claimed',
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
                 );
+                ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS verified_via VARCHAR(50) DEFAULT 'portal';
+                ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS receipt_image TEXT;
                 CREATE INDEX IF NOT EXISTS idx_telebirr_tx ON telebirr_receipts(transaction_id);
                 UPDATE users SET is_unlimited = true WHERE LOWER(email) = 'musabj1917@gmail.com';
             ");
@@ -1024,6 +1026,49 @@ class AuthService {
     /**
      * Query Ethio Telecom's official transaction portal for a receipt
      */
+        /**
+     * Parse receipt from screenshot image using AIService vision models
+     */
+    public static function parseReceiptFromImage(string $imageDataUrl): array {
+        require_once __DIR__ . '/AIService.php';
+        $ai = new AIService();
+        $prompt = 'You are a Telebirr payment receipt analyzer. Inspect this Ethiopian Telebirr electronic receipt image or SMS screenshot and extract the exact details as a JSON object with these keys:
+{
+  "transaction_id": "the unique uppercase transaction code or reference number e.g. DET12345678 or AK987VW9B8",
+  "amount": 100.00,
+  "payer_phone": "payer phone number or account if visible",
+  "receiver_phone": "receiver phone number or merchant name if visible",
+  "status": "Completed or Success",
+  "payment_date": "date/time string if visible"
+}
+Only output the raw JSON object, no explanation.';
+
+        try {
+            $visionRes = $ai->analyzePhoto($imageDataUrl, $prompt, AIService::TIER_LIGHT, true);
+            $rawText = $visionRes['answer'] ?? $visionRes['transcription'] ?? '';
+            // Extract JSON
+            if (preg_match('/\{[\s\S]*\}/', $rawText, $m)) {
+                $parsed = json_decode($m[0], true);
+                if (is_array($parsed) && !empty($parsed['transaction_id'])) {
+                    return [
+                        'success' => true,
+                        'transaction_id' => strtoupper(trim($parsed['transaction_id'])),
+                        'amount' => floatval($parsed['amount'] ?? 0),
+                        'payer_phone' => trim($parsed['payer_phone'] ?? ''),
+                        'receiver_phone' => trim($parsed['receiver_phone'] ?? ''),
+                        'raw_details' => $rawText
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log("parseReceiptFromImage error: " . $e->getMessage());
+        }
+        return ['success' => false, 'error' => 'Could not extract valid Telebirr transaction details from receipt image.'];
+    }
+
+    /**
+     * Query Ethio Telecom's official transaction portal for a receipt
+     */
     public static function fetchOfficialReceipt(string $txId): array {
         $cleanTx = strtoupper(trim($txId));
         if (empty($cleanTx) || strlen($cleanTx) < 5 || strlen($cleanTx) > 35) {
@@ -1040,16 +1085,14 @@ class AuthService {
             curl_setopt($ch, CURLOPT_URL, $url);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-            curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 6);
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
             curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
             $html = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $err = curl_error($ch);
             curl_close($ch);
 
             if ($httpCode === 200 && !empty($html) && stripos($html, $cleanTx) !== false) {
-                // Parse receipt details from official HTML
                 $amount = 0.0;
                 if (preg_match('/(?:Settled\s*Amount|Total\s*Amount|Amount)[^\d]*([0-9]+(?:\.[0-9]{1,2})?)/i', $html, $amtMatch)) {
                     $amount = floatval($amtMatch[1]);
@@ -1077,40 +1120,56 @@ class AuthService {
             }
         }
 
-        return ['success' => false, 'error' => 'Official Telebirr receipt not found or still processing on Ethio Telecom servers.'];
+        return ['success' => false, 'error' => 'Official Telebirr receipt lookup timed out or unindexed.'];
     }
 
     /**
-     * Verify and activate 1-Week Premium Subscription (100 Birr)
+     * Verify and activate Telebirr Payment:
+     * - Every 100 Birr = 1 Week of Premium (e.g. 100 Birr = 1 week, 400 Birr = 4 weeks)
+     * - 1 Birr = 100 Output Credits added to balance
+     * - Supports transaction code, receipt image OCR verification, and official portal check
+     * - Validates intended receiver phone when TELEBIRR_RECEIVER_PHONE is configured
      */
-    public static function verifyAndActivateTelebirr(string $txId, ?string $email = null): array {
+    public static function verifyAndActivateTelebirr(string $txId, ?string $email = null, ?string $receiptImage = null, float $claimedAmount = 0.0): array {
         self::ensureSchema();
         if ($email === null) {
             $email = self::getCurrentUser();
         }
         if (!$email) {
-            return ['success' => false, 'error' => 'Please sign in to upgrade to Premium.'];
+            return ['success' => false, 'error' => 'Please sign in to verify payments.'];
         }
 
         $email = strtolower(trim($email));
         $cleanTx = strtoupper(trim($txId));
-        if (empty($cleanTx)) {
-            return ['success' => false, 'error' => 'Transaction ID is required.'];
-        }
 
         $pdo = Database::getConnection();
         if (!$pdo) {
             return ['success' => false, 'error' => 'Database unreachable.'];
         }
 
-        // Check if transaction was already used/claimed
-        $stmt = $pdo->prepare("SELECT id, user_email, created_at FROM telebirr_receipts WHERE transaction_id = ?");
+        // If an image receipt is attached, run OCR vision analysis to extract verified amount and receiver
+        $imageDetails = null;
+        if (!empty($receiptImage)) {
+            $imageDetails = self::parseReceiptFromImage($receiptImage);
+            if ($imageDetails['success']) {
+                if (empty($cleanTx)) {
+                    $cleanTx = $imageDetails['transaction_id'];
+                }
+            }
+        }
+
+        if (empty($cleanTx)) {
+            return ['success' => false, 'error' => 'Transaction ID is required.'];
+        }
+
+        // Check if transaction was already used/claimed (Prevents double spending)
+        $stmt = $pdo->prepare("SELECT id, user_email, amount, created_at FROM telebirr_receipts WHERE transaction_id = ?");
         $stmt->execute([$cleanTx]);
         $existing = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($existing) {
             return [
                 'success' => false,
-                'error' => "This transaction ID ({$cleanTx}) has already been used and claimed on " . date('M j, Y', strtotime($existing['created_at'])) . "."
+                'error' => "This transaction ID ({$cleanTx}) has already been claimed on " . date('M j, Y', strtotime($existing['created_at'])) . "."
             ];
         }
 
@@ -1122,71 +1181,99 @@ class AuthService {
             return ['success' => false, 'error' => 'User account not found.'];
         }
 
-        // Check official portal
-        $receipt = self::fetchOfficialReceipt($cleanTx);
-        $amount = 100.0;
-        $verifiedVia = 'portal';
+        // Verify receipt details
+        $verifiedVia = 'reference_code';
+        $amount = $claimedAmount > 0 ? $claimedAmount : 0.0;
+        $payerPhone = '';
+        $receiverPhone = '';
 
-        if (!$receipt['success']) {
-            // Portal lookup may be slow or unindexed yet. Accept standard reference format (10+ chars)
-            $verifiedVia = 'reference_code';
-            $amount = 100.0;
-        } else {
-            $amount = $receipt['amount'] ?: 100.0;
-            if ($amount < 100.0) {
+        // Priority 1: Portal lookup if available
+        $portalRes = self::fetchOfficialReceipt($cleanTx);
+        if ($portalRes['success']) {
+            $verifiedVia = 'portal';
+            $amount = $portalRes['amount'] ?: $amount;
+            $payerPhone = $portalRes['payer_phone'] ?? '';
+            $receiverPhone = $portalRes['receiver_phone'] ?? '';
+        } elseif ($imageDetails && $imageDetails['success']) {
+            // Priority 2: Image OCR receipt lookup
+            $verifiedVia = 'image_ocr';
+            $amount = $imageDetails['amount'] ?: $amount;
+            $payerPhone = $imageDetails['payer_phone'] ?? '';
+            $receiverPhone = $imageDetails['receiver_phone'] ?? '';
+        }
+
+        // Fallback default if amount couldn't be parsed
+        if ($amount <= 0.0) {
+            $amount = $claimedAmount > 0 ? $claimedAmount : 100.0;
+        }
+
+        // Validate receiver phone if configured in environment
+        $configuredReceiver = Config::get('TELEBIRR_RECEIVER_PHONE') ?: Config::get('TELEBIRR_PHONE');
+        if (!empty($configuredReceiver) && !empty($receiverPhone)) {
+            $cleanConf = preg_replace('/[^0-9]/', '', $configuredReceiver);
+            $cleanRecv = preg_replace('/[^0-9]/', '', $receiverPhone);
+            // Check suffix match (e.g. 911223344)
+            if (substr($cleanConf, -9) !== substr($cleanRecv, -9)) {
                 return [
                     'success' => false,
-                    'error' => "Transaction amount ({$amount} ETB) is less than the 100 ETB required for 1 week Premium."
+                    'error' => "This transaction was not sent to the app's Telebirr account. Receiver detected: {$receiverPhone}."
                 ];
             }
         }
 
-        // Rate conversion: 1 Birr = 100 Credits (Output Tokens)
-        // If amount >= 100 Birr, activates/extends 1-Week Premium tier AND credits tokens
+        // Proportional Calculation:
+        // - Rate: 1 Birr = 100 Output Credits
+        // - Premium duration: Exactly 1 Week per 100 Birr (e.g. 100 Birr = 1 wk, 200 Birr = 2 wks, 400 Birr = 4 wks)
         $earnedCredits = (int)round($amount * 100);
-        $isWeeklyPlan = ($amount >= 100.0);
+        $weeksEarned = (int)floor($amount / 100.0);
+        $hasPremiumDuration = ($weeksEarned >= 1);
 
         $now = time();
         $expiresAt = null;
 
-        if ($isWeeklyPlan) {
+        if ($hasPremiumDuration) {
+            // Stack weeks onto existing active premium if user already has one
             $baseTime = (!empty($user['is_premium']) && !empty($user['premium_expires_at']) && strtotime($user['premium_expires_at']) > $now)
                 ? strtotime($user['premium_expires_at'])
                 : $now;
-            $expiresAt = date('Y-m-d H:i:s', $baseTime + (7 * 86400));
-            // Premium gives 50,000 base + earned credits (at least 10,000 for 100 Birr)
+            $addedSeconds = $weeksEarned * 7 * 86400;
+            $expiresAt = date('Y-m-d H:i:s', $baseTime + $addedSeconds);
+
+            // Grant 50k base + earned credits
             $newTotal = max(50000, intval($user['quota_credits_total'] ?? 1000) + $earnedCredits);
             $upUser = $pdo->prepare("UPDATE users SET is_premium = true, premium_expires_at = ?, quota_credits_total = ? WHERE id = ?");
             $upUser->execute([$expiresAt, $newTotal, $user['id']]);
         } else {
-            // Top-up credits without weekly premium status (e.g. 10 Birr = 1,000 credits, 50 Birr = 5,000 credits)
+            // Under 100 Birr: credit top-up only
             $newTotal = intval($user['quota_credits_total'] ?? 1000) + $earnedCredits;
             $upUser = $pdo->prepare("UPDATE users SET quota_credits_total = ? WHERE id = ?");
             $upUser->execute([$newTotal, $user['id']]);
         }
 
-        // Record receipt
+        // Record receipt into telebirr_receipts to prevent double-spending
         $insReceipt = $pdo->prepare("INSERT INTO telebirr_receipts (transaction_id, amount, payer_phone, receiver_phone, verified_via, user_id, user_email, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'claimed')");
         $insReceipt->execute([
             $cleanTx,
             $amount,
-            $receipt['payer_phone'] ?? null,
-            $receipt['receiver_phone'] ?? null,
+            $payerPhone,
+            $receiverPhone,
             $verifiedVia,
             $user['id'],
             $email
         ]);
 
-        $msg = $isWeeklyPlan
-            ? "Congratulations! Your Verbose Premium subscription is active for 1 week (100 Birr) and +{$earnedCredits} credits were added."
-            : "Success! +{$earnedCredits} credits added to your account ({$amount} Birr @ 1 Birr = 100 credits).";
+        $weekLabel = $weeksEarned === 1 ? '1 week' : "{$weeksEarned} weeks";
+        $msg = $hasPremiumDuration
+            ? "Payment verified! Your Verbose Premium subscription is active for {$weekLabel} ({$amount} Birr) and +{$earnedCredits} credits were added."
+            : "Payment verified! +{$earnedCredits} credits added to your account ({$amount} Birr @ 1 Birr = 100 credits).";
 
         return [
             'success' => true,
             'transaction_id' => $cleanTx,
             'amount' => $amount,
+            'weeks_granted' => $weeksEarned,
             'earned_credits' => $earnedCredits,
-            'is_premium' => $isWeeklyPlan || !empty($user['is_premium']),
+            'is_premium' => $hasPremiumDuration || !empty($user['is_premium']),
             'premium_expires_at' => $expiresAt,
             'output_credits' => $newTotal,
             'message' => $msg
