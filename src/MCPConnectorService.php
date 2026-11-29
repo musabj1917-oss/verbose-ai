@@ -396,9 +396,15 @@ class MCPConnectorService {
                     $clientSecret = Config::get('GOOGLE_CLIENT_SECRET', '');
                 }
 
-                $probe = MCPOAuthClient::probeServer($row['server_url']);
+                $isGoogle = stripos($row['server_url'], 'google') !== false;
+                $tokenEndpoint = 'https://oauth2.googleapis.com/token';
+                if (!$isGoogle) {
+                    $probe = MCPOAuthClient::probeServer($row['server_url']);
+                    $tokenEndpoint = $probe['token_endpoint'] ?? 'https://oauth2.googleapis.com/token';
+                }
+
                 $connectorParam = [
-                    'token_endpoint' => $probe['token_endpoint'] ?? 'https://oauth2.googleapis.com/token',
+                    'token_endpoint' => $tokenEndpoint,
                     'client_id' => $clientId,
                     'client_secret' => $clientSecret
                 ];
@@ -418,6 +424,48 @@ class MCPConnectorService {
         }
 
         return SecurityService::decrypt($row['access_token_enc']);
+    }
+
+    /**
+     * Explicitly refresh cached tools for an MCP connector (TTL ~10 min or manual refresh)
+     */
+    public static function refreshConnectorTools(int $connectorId): array {
+        $pdo = Database::getConnection();
+        if (!$pdo) return ['success' => false, 'error' => 'Database connection failed'];
+
+        try {
+            $stmt = $pdo->prepare("SELECT id, name, server_url, auth_type, status FROM mcp_connectors WHERE id = ? LIMIT 1");
+            $stmt->execute([$connectorId]);
+            $conn = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$conn) {
+                return ['success' => false, 'error' => 'Connector not found'];
+            }
+
+            $token = null;
+            if ($conn['auth_type'] === 'oauth') {
+                $token = self::getValidAccessToken($connectorId);
+            }
+
+            $toolRes = MCPOAuthClient::fetchRemoteTools($conn['server_url'], $token);
+            $tools = is_array($toolRes['tools'] ?? null) ? $toolRes['tools'] : [];
+            $status = (!empty($tools) || $toolRes['success']) ? 'connected' : $conn['status'];
+
+            $cachedJson = json_encode($tools, JSON_UNESCAPED_UNICODE);
+            $up = $pdo->prepare("UPDATE mcp_connectors SET cached_tools = ?, status = ?, last_connected_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+            $up->execute([$cachedJson, $status, $connectorId]);
+
+            return [
+                'success' => true,
+                'connector_id' => $connectorId,
+                'name' => $conn['name'],
+                'tools_count' => count($tools),
+                'tools' => $tools,
+                'message' => 'Connector tool cache refreshed successfully.'
+            ];
+        } catch (Exception $e) {
+            error_log("refreshConnectorTools error: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
     }
 
     /**

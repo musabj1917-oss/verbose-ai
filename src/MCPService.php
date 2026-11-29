@@ -63,8 +63,22 @@ class MCPService {
                             ]
                         ]
                     ]);
-                } catch (Exception $e) {
-                    return $this->formatError($id, -32603, $e->getMessage());
+                } catch (Throwable $t) {
+                    error_log("MCP tools/call Throwable for '{$toolName}': " . $t->getMessage() . "\n" . $t->getTraceAsString());
+                    return $this->formatResult($id, [
+                        'content' => [
+                            [
+                                'type' => 'text',
+                                'text' => json_encode([
+                                    'status' => 'failed',
+                                    'success' => false,
+                                    'error' => $t->getMessage(),
+                                    'tool' => $toolName
+                                ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
+                            ]
+                        ],
+                        'isError' => true
+                    ]);
                 }
 
             default:
@@ -72,388 +86,743 @@ class MCPService {
         }
     }
 
-    public function getToolDefinitions(): array {
-        return [
-            [
-                'name' => 'add_book',
-                'description' => 'Ingest a book, manuscript, or multi-page document into Verbose AI. Splits text into semantic paragraphs (~1500 chars), computes 768-dimensional Gemini vector embeddings, and stores the volume in Neon Lakebase Postgres.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'title' => [
-                            'type' => 'string',
-                            'description' => 'Title of the book or document volume.'
+    private $toolRegistry = null;
+
+    /**
+     * Unified Tool Registry mapping tool name -> schema, db requirement, and handler.
+     * Serves both tools/list discovery and tools/call execution.
+     */
+    public function getToolRegistry(): array {
+        if ($this->toolRegistry !== null) {
+            return $this->toolRegistry;
+        }
+
+        $this->toolRegistry = [
+            'add_book' => [
+                'needs_db' => true,
+                'schema' => [
+                    'name' => 'add_book',
+                    'description' => 'Ingest a book, manuscript, or multi-page document into Verbose AI. Splits text into semantic paragraphs (~1500 chars), computes 768-dimensional Gemini vector embeddings, and stores the volume in Neon Lakebase Postgres.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'title' => [
+                                'type' => 'string',
+                                'description' => 'Title of the book or document volume.'
+                            ],
+                            'content' => [
+                                'type' => 'string',
+                                'description' => 'The full book text, chapter text, or extracted PDF pages. Preserves [Page X] tags.'
+                            ],
+                            'author' => [
+                                'type' => 'string',
+                                'description' => 'Author or publishing institution (default: Unknown).'
+                            ],
+                            'description' => [
+                                'type' => 'string',
+                                'description' => 'Short summary or overview of the volume.'
+                            ],
+                            'embed' => [
+                                'type' => 'boolean',
+                                'description' => 'Whether to generate 768-dim Gemini vector embeddings immediately (default: true).'
+                            ]
                         ],
-                        'content' => [
-                            'type' => 'string',
-                            'description' => 'The full book text, chapter text, or extracted PDF pages. Preserves [Page X] tags.'
-                        ],
-                        'author' => [
-                            'type' => 'string',
-                            'description' => 'Author or publishing institution (default: Unknown).'
-                        ],
-                        'description' => [
-                            'type' => 'string',
-                            'description' => 'Short summary or overview of the volume.'
-                        ],
-                        'embed' => [
-                            'type' => 'boolean',
-                            'description' => 'Whether to generate 768-dim Gemini vector embeddings immediately (default: true).'
-                        ]
+                        'required' => ['title', 'content'],
+                        'additionalProperties' => false
                     ],
-                    'required' => ['title', 'content'],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'Ingest Book Volume',
+                        'readOnlyHint' => false,
+                        'destructiveHint' => false,
+                        'idempotentHint' => false,
+                        'openWorldHint' => false
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Ingest Book Volume',
-                    'readOnlyHint' => false,
-                    'destructiveHint' => false,
-                    'idempotentHint' => false,
-                    'openWorldHint' => false
-                ]
+                'handler' => function($args, $pdo) { return $this->toolAddBook($pdo, $args); }
             ],
-            [
-                'name' => 'list_books',
-                'description' => 'List all active book volumes currently grounded in Neon Lakebase Postgres with their chunk counts and creation timestamps.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => new stdClass(),
-                    'additionalProperties' => false
-                ],
-                'annotations' => [
-                    'title' => 'List Curated Volumes',
-                    'readOnlyHint' => true,
-                    'destructiveHint' => false,
-                    'idempotentHint' => true,
-                    'openWorldHint' => false
-                ]
-            ],
-            [
-                'name' => 'get_book',
-                'description' => 'Get full metadata and overview for a specific book by ID or title.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'book_id' => [
-                            'type' => 'integer',
-                            'description' => 'The unique ID of the book.'
-                        ],
-                        'title' => [
-                            'type' => 'string',
-                            'description' => 'Optional title search if book_id is unknown.'
-                        ]
+            'list_books' => [
+                'needs_db' => false,
+                'schema' => [
+                    'name' => 'list_books',
+                    'description' => 'List all active book volumes currently grounded in Neon Lakebase Postgres with their chunk counts and creation timestamps.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => new stdClass(),
+                        'additionalProperties' => false
                     ],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'List Curated Volumes',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Get Book Details',
-                    'readOnlyHint' => true,
-                    'destructiveHint' => false,
-                    'idempotentHint' => true,
-                    'openWorldHint' => false
-                ]
+                'handler' => function($args, $pdo) { return $this->bookService->getBooks(); }
             ],
-            [
-                'name' => 'inspect_book_chunks',
-                'description' => 'Inspect the semantic chunks, section titles, and page markers [Page X] of a book volume.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'book_id' => [
-                            'type' => 'integer',
-                            'description' => 'The ID of the book to inspect.'
+            'get_book' => [
+                'needs_db' => true,
+                'schema' => [
+                    'name' => 'get_book',
+                    'description' => 'Get full metadata and overview for a specific book by ID or title.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'book_id' => [
+                                'type' => 'integer',
+                                'description' => 'The unique ID of the book.'
+                            ],
+                            'title' => [
+                                'type' => 'string',
+                                'description' => 'Optional title search if book_id is unknown.'
+                            ]
                         ],
-                        'limit' => [
-                            'type' => 'integer',
-                            'description' => 'Maximum chunks to return (default: 20, max: 100).'
-                        ],
-                        'offset' => [
-                            'type' => 'integer',
-                            'description' => 'Offset for pagination (default: 0).'
-                        ]
+                        'additionalProperties' => false
                     ],
-                    'required' => ['book_id'],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'Get Book Details',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Inspect Book Chunks',
-                    'readOnlyHint' => true,
-                    'destructiveHint' => false,
-                    'idempotentHint' => true,
-                    'openWorldHint' => false
-                ]
+                'handler' => function($args, $pdo) { return $this->toolGetBook($pdo, $args); }
             ],
-            [
-                'name' => 'search_passages',
-                'description' => 'Search across book chunks using pgvector cosine similarity (768-dim) and keyword relevance scoring.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'query' => [
-                            'type' => 'string',
-                            'description' => 'Search query, subject, or phrase to find.'
+            'inspect_book_chunks' => [
+                'needs_db' => true,
+                'schema' => [
+                    'name' => 'inspect_book_chunks',
+                    'description' => 'Inspect the semantic chunks, section titles, and page markers [Page X] of a book volume.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'book_id' => [
+                                'type' => 'integer',
+                                'description' => 'The ID of the book to inspect.'
+                            ],
+                            'limit' => [
+                                'type' => 'integer',
+                                'description' => 'Maximum chunks to return (default: 20, max: 100).'
+                            ],
+                            'offset' => [
+                                'type' => 'integer',
+                                'description' => 'Offset for pagination (default: 0).'
+                            ]
                         ],
-                        'book_id' => [
-                            'type' => 'integer',
-                            'description' => 'Optional book ID to constrain search to a single volume.'
-                        ],
-                        'limit' => [
-                            'type' => 'integer',
-                            'description' => 'Number of passages to return (default: 5, max: 15).'
-                        ]
+                        'required' => ['book_id'],
+                        'additionalProperties' => false
                     ],
-                    'required' => ['query'],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'Inspect Book Chunks',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Search Book Passages',
-                    'readOnlyHint' => true,
-                    'destructiveHint' => false,
-                    'idempotentHint' => true,
-                    'openWorldHint' => false
-                ]
+                'handler' => function($args, $pdo) { return $this->toolInspectBookChunks($pdo, $args); }
             ],
-            [
-                'name' => 'ask_book',
-                'description' => 'Ask a question answered strictly from verified book passages, with exact page citations and zero hallucination.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'query' => [
-                            'type' => 'string',
-                            'description' => 'The user query or question.'
+            'search_passages' => [
+                'needs_db' => true,
+                'schema' => [
+                    'name' => 'search_passages',
+                    'description' => 'Search across book chunks using pgvector cosine similarity (768-dim) and keyword relevance scoring.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'query' => [
+                                'type' => 'string',
+                                'description' => 'Search query, subject, or phrase to find.'
+                            ],
+                            'book_id' => [
+                                'type' => 'integer',
+                                'description' => 'Optional book ID to constrain search to a single volume.'
+                            ],
+                            'limit' => [
+                                'type' => 'integer',
+                                'description' => 'Number of passages to return (default: 5, max: 15).'
+                            ]
                         ],
-                        'book_id' => [
-                            'type' => 'integer',
-                            'description' => 'Optional ID of the book context.'
-                        ]
+                        'required' => ['query'],
+                        'additionalProperties' => false
                     ],
-                    'required' => ['query'],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'Search Book Passages',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Ask Grounded Inquiry',
-                    'readOnlyHint' => true,
-                    'destructiveHint' => false,
-                    'idempotentHint' => false,
-                    'openWorldHint' => false
-                ]
+                'handler' => function($args, $pdo) { return $this->toolSearchPassages($pdo, $args); }
             ],
-            [
-                'name' => 'backfill_embeddings',
-                'description' => 'Generate 768-dimensional Gemini embeddings for any chunks in the database that are missing vectors.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'limit' => [
-                            'type' => 'integer',
-                            'description' => 'Batch size to process (default: 32).'
-                        ]
+            'ask_book' => [
+                'needs_db' => false,
+                'schema' => [
+                    'name' => 'ask_book',
+                    'description' => 'Ask a question answered strictly from verified book passages, with exact page citations and zero hallucination.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'query' => [
+                                'type' => 'string',
+                                'description' => 'The user query or question.'
+                            ],
+                            'book_id' => [
+                                'type' => 'integer',
+                                'description' => 'Optional ID of the book context.'
+                            ]
+                        ],
+                        'required' => ['query'],
+                        'additionalProperties' => false
                     ],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'Ask Grounded Inquiry',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => false,
+                        'openWorldHint' => false
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Backfill Vector Embeddings',
-                    'readOnlyHint' => false,
-                    'destructiveHint' => false,
-                    'idempotentHint' => true,
-                    'openWorldHint' => false
-                ]
+                'handler' => function($args, $pdo) { return $this->toolAskBook($args); }
             ],
-            [
-                'name' => 'delete_book',
-                'description' => 'Permanently delete a book volume and all its associated chunks from the library.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'book_id' => [
-                            'type' => 'integer',
-                            'description' => 'The ID of the book to delete.'
-                        ]
+            'backfill_embeddings' => [
+                'needs_db' => true,
+                'schema' => [
+                    'name' => 'backfill_embeddings',
+                    'description' => 'Generate 768-dimensional Gemini embeddings for any chunks in the database that are missing vectors.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'limit' => [
+                                'type' => 'integer',
+                                'description' => 'Batch size to process (default: 32).'
+                            ]
+                        ],
+                        'additionalProperties' => false
                     ],
-                    'required' => ['book_id'],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'Backfill Vector Embeddings',
+                        'readOnlyHint' => false,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Delete Book Volume',
-                    'readOnlyHint' => false,
-                    'destructiveHint' => true,
-                    'idempotentHint' => true,
-                    'openWorldHint' => false
-                ]
+                'handler' => function($args, $pdo) { return $this->toolBackfillEmbeddings($pdo, $args); }
             ],
-            [
-                'name' => 'get_library_stats',
-                'description' => 'Get real-time statistics on curated volumes, total chunks, pgvector embedding coverage %, and neural pipeline health.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => new stdClass(),
-                    'additionalProperties' => false
-                ],
-                'annotations' => [
-                    'title' => 'Get Library Statistics',
-                    'readOnlyHint' => true,
-                    'destructiveHint' => false,
-                    'idempotentHint' => true,
-                    'openWorldHint' => false
-                ]
-            ],
-            [
-                'name' => 'web_search',
-                'description' => 'Perform a real-time web search to look up current knowledge, factual information, articles, news, biographies, and external web summaries beyond the local book library.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'query' => [
-                            'type' => 'string',
-                            'description' => 'The search query or keywords to look up on the web.'
+            'delete_book' => [
+                'needs_db' => true,
+                'schema' => [
+                    'name' => 'delete_book',
+                    'description' => 'Permanently delete a book volume and all its associated chunks from the library.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'book_id' => [
+                                'type' => 'integer',
+                                'description' => 'The ID of the book to delete.'
+                            ]
                         ],
-                        'limit' => [
-                            'type' => 'integer',
-                            'description' => 'Maximum number of web search results to retrieve (default: 5).'
-                        ]
+                        'required' => ['book_id'],
+                        'additionalProperties' => false
                     ],
-                    'required' => ['query'],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'Delete Book Volume',
+                        'readOnlyHint' => false,
+                        'destructiveHint' => true,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Web Search',
-                    'readOnlyHint' => true,
-                    'destructiveHint' => false,
-                    'idempotentHint' => true,
-                    'openWorldHint' => true
-                ]
+                'handler' => function($args, $pdo) { return $this->toolDeleteBook($pdo, $args); }
             ],
-            [
-                'name' => 'write_email',
-                'description' => 'Draft a professional, compelling, and well-structured email for any recipient, purpose, tone, and situation.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'recipient' => [
-                            'type' => 'string',
-                            'description' => 'Name or email address of recipient (e.g. Hiring Manager, client@example.com, Sarah).'
-                        ],
-                        'purpose' => [
-                            'type' => 'string',
-                            'description' => 'Core goal, key points, or instructions for the email.'
-                        ],
-                        'subject' => [
-                            'type' => 'string',
-                            'description' => 'Optional subject line. If omitted, a catchy, professional subject will be generated.'
-                        ],
-                        'tone' => [
-                            'type' => 'string',
-                            'description' => 'Tone of the email: professional, casual, persuasive, urgent, friendly, or formal (default: professional).'
-                        ],
-                        'sender_name' => [
-                            'type' => 'string',
-                            'description' => 'Sender signature name (default: Verbose AI User).'
-                        ]
+            'get_library_stats' => [
+                'needs_db' => true,
+                'schema' => [
+                    'name' => 'get_library_stats',
+                    'description' => 'Get real-time statistics on curated volumes, total chunks, pgvector embedding coverage %, and neural pipeline health.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => new stdClass(),
+                        'additionalProperties' => false
                     ],
-                    'required' => ['purpose'],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'Get Library Statistics',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Draft Email',
-                    'readOnlyHint' => true,
-                    'destructiveHint' => false,
-                    'idempotentHint' => true,
-                    'openWorldHint' => false
-                ]
+                'handler' => function($args, $pdo) { return $this->toolGetLibraryStats($pdo); }
             ],
-            [
-                'name' => 'send_email',
-                'description' => 'Send an email to any recipient or to yourself using the authenticated Google OAuth MCP mail service. Dispatches the email and returns transmission status, verified message ID, and delivery timestamp.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'recipient' => [
-                            'type' => 'string',
-                            'description' => 'Name or email address of recipient (use "myself" or "me" to send to the authenticated user).'
+            'web_search' => [
+                'needs_db' => false,
+                'schema' => [
+                    'name' => 'web_search',
+                    'description' => 'Perform a real-time web search to look up current knowledge, factual information, articles, news, biographies, and external web summaries beyond the local book library.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'query' => [
+                                'type' => 'string',
+                                'description' => 'The search query or keywords to look up on the web.'
+                            ],
+                            'limit' => [
+                                'type' => 'integer',
+                                'description' => 'Maximum number of web search results to retrieve (default: 5).'
+                            ]
                         ],
-                        'subject' => [
-                            'type' => 'string',
-                            'description' => 'Subject line of the email.'
-                        ],
-                        'body' => [
-                            'type' => 'string',
-                            'description' => 'The body or text message of the email to send.'
-                        ],
-                        'purpose' => [
-                            'type' => 'string',
-                            'description' => 'Core goal or message if body is not explicitly supplied.'
-                        ],
-                        'tone' => [
-                            'type' => 'string',
-                            'description' => 'Tone of the email: professional, casual, urgent, friendly, or formal (default: professional).'
-                        ],
-                        'sender_name' => [
-                            'type' => 'string',
-                            'description' => 'Sender signature name (default: authenticated user name).'
-                        ]
+                        'required' => ['query'],
+                        'additionalProperties' => false
                     ],
-                    'required' => ['recipient'],
-                    'additionalProperties' => false
+                    'annotations' => [
+                        'title' => 'Web Search',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => true
+                    ]
                 ],
-                'annotations' => [
-                    'title' => 'Send Email',
-                    'readOnlyHint' => false,
-                    'destructiveHint' => false,
-                    'idempotentHint' => false,
-                    'openWorldHint' => true
-                ]
+                'handler' => function($args, $pdo) { return $this->toolWebSearch($args); }
+            ],
+            'write_email' => [
+                'needs_db' => false,
+                'schema' => [
+                    'name' => 'write_email',
+                    'description' => 'Draft a professional, compelling, and well-structured email for any recipient, purpose, tone, and situation.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'recipient' => [
+                                'type' => 'string',
+                                'description' => 'Name or email address of recipient (e.g. Hiring Manager, client@example.com, Sarah).'
+                            ],
+                            'purpose' => [
+                                'type' => 'string',
+                                'description' => 'Core goal, key points, or instructions for the email.'
+                            ],
+                            'subject' => [
+                                'type' => 'string',
+                                'description' => 'Optional subject line. If omitted, a catchy, professional subject will be generated.'
+                            ],
+                            'tone' => [
+                                'type' => 'string',
+                                'description' => 'Tone of the email: professional, casual, persuasive, urgent, friendly, or formal (default: professional).'
+                            ],
+                            'sender_name' => [
+                                'type' => 'string',
+                                'description' => 'Sender signature name (default: Verbose AI User).'
+                            ]
+                        ],
+                        'required' => ['purpose'],
+                        'additionalProperties' => false
+                    ],
+                    'annotations' => [
+                        'title' => 'Draft Email',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
+                ],
+                'handler' => function($args, $pdo) { return $this->toolWriteEmail($args); }
+            ],
+            'send_email' => [
+                'needs_db' => false,
+                'schema' => [
+                    'name' => 'send_email',
+                    'description' => 'Send an email to any recipient or to yourself using the authenticated Google OAuth MCP mail service. Dispatches the email and returns transmission status, verified message ID, and delivery timestamp.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'recipient' => [
+                                'type' => 'string',
+                                'description' => 'Name or email address of recipient (use "myself" or "me" to send to the authenticated user).'
+                            ],
+                            'subject' => [
+                                'type' => 'string',
+                                'description' => 'Subject line of the email.'
+                            ],
+                            'body' => [
+                                'type' => 'string',
+                                'description' => 'The body or text message of the email to send.'
+                            ],
+                            'purpose' => [
+                                'type' => 'string',
+                                'description' => 'Core goal or message if body is not explicitly supplied.'
+                            ],
+                            'tone' => [
+                                'type' => 'string',
+                                'description' => 'Tone of the email: professional, casual, urgent, friendly, or formal (default: professional).'
+                            ],
+                            'sender_name' => [
+                                'type' => 'string',
+                                'description' => 'Sender signature name (default: authenticated user name).'
+                            ]
+                        ],
+                        'required' => ['recipient'],
+                        'additionalProperties' => false
+                    ],
+                    'annotations' => [
+                        'title' => 'Send Email',
+                        'readOnlyHint' => false,
+                        'destructiveHint' => false,
+                        'idempotentHint' => false,
+                        'openWorldHint' => true
+                    ]
+                ],
+                'handler' => function($args, $pdo) { return $this->toolSendEmail($args); }
+            ],
+            'create_flashcards' => [
+                'needs_db' => true,
+                'schema' => [
+                    'name' => 'create_flashcards',
+                    'description' => 'Generate an interactive study flashcard deck from textbook content grounded in verified book passages with page citations. Each flashcard has a front (prompt/concept) and back (answer/definition).',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'book_id' => [
+                                'type' => 'integer',
+                                'description' => 'The unique ID of the textbook volume to study.'
+                            ],
+                            'topic' => [
+                                'type' => 'string',
+                                'description' => 'Optional topic, unit, or concept to focus flashcards on (e.g. "Democracy", "Chemical reactions", "Algebraic fractions").'
+                            ],
+                            'count' => [
+                                'type' => 'integer',
+                                'description' => 'Number of flashcards to generate (default: 6, min: 1, max: 15).'
+                            ]
+                        ],
+                        'required' => ['book_id'],
+                        'additionalProperties' => false
+                    ],
+                    'annotations' => [
+                        'title' => 'Create Study Flashcards',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
+                ],
+                'handler' => function($args, $pdo) { return $this->toolCreateFlashcards($pdo, $args); }
+            ],
+            'create_test' => [
+                'needs_db' => true,
+                'schema' => [
+                    'name' => 'create_test',
+                    'description' => 'Generate an interactive comprehension test sheet grounded in verified book passages with full answer key, explanations, and citations.',
+                    'inputSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'book_id' => [
+                                'type' => 'integer',
+                                'description' => 'The unique ID of the textbook volume.'
+                            ],
+                            'topic' => [
+                                'type' => 'string',
+                                'description' => 'Optional topic or unit to test (e.g. "Human Rights", "Photosynthesis").'
+                            ],
+                            'count' => [
+                                'type' => 'integer',
+                                'description' => 'Number of questions to generate (default: 5, min: 1, max: 15).'
+                            ],
+                            'types' => [
+                                'type' => 'string',
+                                'description' => 'Question types: "mcq" (Multiple Choice), "true_false", "short", or "mixed" (default: "mixed").'
+                            ],
+                            'difficulty' => [
+                                'type' => 'string',
+                                'description' => 'Difficulty level: "easy", "medium", or "hard" (default: "medium").'
+                            ]
+                        ],
+                        'required' => ['book_id'],
+                        'additionalProperties' => false
+                    ],
+                    'annotations' => [
+                        'title' => 'Create Practice Test',
+                        'readOnlyHint' => true,
+                        'destructiveHint' => false,
+                        'idempotentHint' => true,
+                        'openWorldHint' => false
+                    ]
+                ],
+                'handler' => function($args, $pdo) { return $this->toolCreateTest($pdo, $args); }
             ]
+        ];
+
+        return $this->toolRegistry;
+    }
+
+    /**
+     * Get all internal tool schema definitions for MCP tools/list
+     */
+    public function getToolDefinitions(): array {
+        $registry = $this->getToolRegistry();
+        return array_values(array_map(function($item) {
+            return $item['schema'];
+        }, $registry));
+    }
+
+    /**
+     * Call an internal tool via the registry
+     */
+    public function callTool(string $toolName, array $args) {
+        $registry = $this->getToolRegistry();
+        if (!isset($registry[$toolName])) {
+            throw new Exception("Unknown tool: '{$toolName}'");
+        }
+
+        $entry = $registry[$toolName];
+        $pdo = null;
+        if (!empty($entry['needs_db'])) {
+            $pdo = Database::getConnection();
+            if (!$pdo) {
+                throw new Exception("Database connection failed. Verify DATABASE_URL.");
+            }
+        }
+
+        return call_user_func($entry['handler'], $args, $pdo);
+    }
+
+    /**
+     * Task 4: Create Study Flashcards from book content grounded in pgvector passages
+     */
+    public function toolCreateFlashcards(PDO $pdo, array $args): array {
+        $bookId = !empty($args['book_id']) ? intval($args['book_id']) : null;
+        if (!$bookId) {
+            throw new Exception("book_id is required for create_flashcards.");
+        }
+        $topic = trim($args['topic'] ?? '');
+        $count = min(15, max(1, intval($args['count'] ?? 6)));
+
+        $bStmt = $pdo->prepare("SELECT id, title, author FROM books WHERE id = ? LIMIT 1");
+        $bStmt->execute([$bookId]);
+        $book = $bStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$book) {
+            throw new Exception("Book with ID {$bookId} not found.");
+        }
+
+        $query = !empty($topic) ? $topic : "core concepts definitions key principles";
+        $chunks = $this->bookService->getGroundedChunks($bookId, $query, min(15, $count * 2));
+        if (empty($chunks)) {
+            $cStmt = $pdo->prepare("SELECT id, chapter_title as chapter, chunk_text as text, printed_page, pdf_page 
+                                    FROM book_chunks 
+                                    WHERE book_id = ? 
+                                    ORDER BY chunk_index ASC 
+                                    LIMIT ?");
+            $cStmt->execute([$bookId, min(15, $count * 2)]);
+            $chunks = $cStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        }
+
+        if (empty($chunks)) {
+            throw new Exception("No text content found for book '{$book['title']}'.");
+        }
+
+        $cards = [];
+        foreach ($chunks as $chunk) {
+            if (count($cards) >= $count) break;
+            $text = trim($chunk['text'] ?? '');
+            if (strlen($text) < 40) continue;
+
+            $source = ($chunk['chapter'] ?? 'Section') . (!empty($chunk['printed_page']) ? " (Page {$chunk['printed_page']})" : "");
+
+            if (preg_match('/([A-Z][A-Za-z0-9\s\-_]{2,35})\s+(?:is|are|refers to|means|is defined as)\s+([^.!?\n]{15,200}[.!?])/i', $text, $m)) {
+                $term = trim($m[1]);
+                $def = trim($m[2]);
+                $cards[] = [
+                    'front' => "What is " . lcfirst($term) . "?",
+                    'back' => ucfirst($def),
+                    'source' => "{$book['title']} — {$source}"
+                ];
+                continue;
+            }
+
+            $sentences = preg_split('/(?<=[.?!])\s+/', $text);
+            foreach ($sentences as $s) {
+                $s = trim($s);
+                if (strlen($s) >= 40 && strlen($s) <= 220) {
+                    if (preg_match('/^([A-Z][A-Za-z\s]{2,30})\s+(can|must|should|is|are|has|have|includes|plays)\s+(.*)/i', $s, $sm)) {
+                        $cards[] = [
+                            'front' => "Explain the significance of " . strtolower(trim($sm[1])) . ".",
+                            'back' => $s,
+                            'source' => "{$book['title']} — {$source}"
+                        ];
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (count($cards) < $count) {
+            foreach ($chunks as $chunk) {
+                if (count($cards) >= $count) break;
+                $text = trim($chunk['text'] ?? '');
+                $sentences = preg_split('/(?<=[.?!])\s+/', $text);
+                $first = trim($sentences[0] ?? '');
+                $second = trim($sentences[1] ?? '');
+                $source = ($chunk['chapter'] ?? 'Section') . (!empty($chunk['printed_page']) ? " (Page {$chunk['printed_page']})" : "");
+
+                if (strlen($first) > 20) {
+                    $cards[] = [
+                        'front' => "Core takeaway from " . ($chunk['chapter'] ?? 'the text') . ": " . (strlen($first) > 60 ? substr($first, 0, 60) . '...' : $first),
+                        'back' => $first . (strlen($second) > 10 ? ' ' . $second : ''),
+                        'source' => "{$book['title']} — {$source}"
+                    ];
+                }
+            }
+        }
+
+        return [
+            'type' => 'flashcards',
+            'success' => true,
+            'book_id' => $bookId,
+            'book_title' => $book['title'],
+            'topic' => $topic ?: 'Key Curated Concepts',
+            'count' => count($cards),
+            'flashcards' => array_slice($cards, 0, $count)
         ];
     }
 
-    public function callTool(string $toolName, array $args) {
-        if ($toolName === 'web_search') {
-            return $this->toolWebSearch($args);
+    /**
+     * Task 4: Create Practice Test Sheet from book content with answer key and explanations
+     */
+    public function toolCreateTest(PDO $pdo, array $args): array {
+        $bookId = !empty($args['book_id']) ? intval($args['book_id']) : null;
+        if (!$bookId) {
+            throw new Exception("book_id is required for create_test.");
         }
-        if ($toolName === 'write_email') {
-            return $this->toolWriteEmail($args);
+        $topic = trim($args['topic'] ?? '');
+        $count = min(15, max(1, intval($args['count'] ?? 5)));
+        $types = strtolower(trim($args['types'] ?? 'mixed'));
+        $difficulty = strtolower(trim($args['difficulty'] ?? 'medium'));
+
+        $bStmt = $pdo->prepare("SELECT id, title, author FROM books WHERE id = ? LIMIT 1");
+        $bStmt->execute([$bookId]);
+        $book = $bStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$book) {
+            throw new Exception("Book with ID {$bookId} not found.");
         }
-        if ($toolName === 'send_email') {
-            return $this->toolSendEmail($args);
+
+        $query = !empty($topic) ? $topic : "principles concepts facts summary analysis";
+        $chunks = $this->bookService->getGroundedChunks($bookId, $query, min(15, $count * 3));
+        if (empty($chunks)) {
+            $cStmt = $pdo->prepare("SELECT id, chapter_title as chapter, chunk_text as text, printed_page, pdf_page 
+                                    FROM book_chunks 
+                                    WHERE book_id = ? 
+                                    ORDER BY chunk_index ASC 
+                                    LIMIT ?");
+            $cStmt->execute([$bookId, min(15, $count * 3)]);
+            $chunks = $cStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
         }
 
-        $pdo = Database::getConnection();
-        if (!$pdo) {
-            throw new Exception("Database connection failed. Verify DATABASE_URL.");
+        if (empty($chunks)) {
+            throw new Exception("No text content available to generate test for '{$book['title']}'.");
         }
 
-        switch ($toolName) {
-            case 'add_book':
-                return $this->toolAddBook($pdo, $args);
+        $questions = [];
+        $typePool = ($types === 'mixed') ? ['mcq', 'true_false', 'short'] : [$types];
 
-            case 'list_books':
-                return $this->bookService->getBooks();
+        foreach ($chunks as $idx => $chunk) {
+            if (count($questions) >= $count) break;
+            $text = trim($chunk['text'] ?? '');
+            if (strlen($text) < 40) continue;
 
-            case 'get_book':
-                return $this->toolGetBook($pdo, $args);
+            $source = ($chunk['chapter'] ?? 'Section') . (!empty($chunk['printed_page']) ? " (Page {$chunk['printed_page']})" : "");
+            $selectedType = $typePool[count($questions) % count($typePool)];
+            $qNum = count($questions) + 1;
 
-            case 'inspect_book_chunks':
-                return $this->toolInspectBookChunks($pdo, $args);
+            $sentences = preg_split('/(?<=[.?!])\s+/', $text);
+            $keySentence = trim($sentences[0] ?? '');
+            if (strlen($keySentence) < 25 && isset($sentences[1])) {
+                $keySentence = trim($sentences[1]);
+            }
+            if (strlen($keySentence) < 20) continue;
 
-            case 'search_passages':
-                return $this->toolSearchPassages($pdo, $args);
+            if ($selectedType === 'true_false') {
+                $isTrue = ($qNum % 2 === 1);
+                $statement = $keySentence;
+                $explanation = "According to {$book['title']} ({$source}): \"{$keySentence}\"";
+                if (!$isTrue) {
+                    $falseStatement = preg_replace('/\b(is|are|can|has|have)\b/i', '$1 not', $statement, 1);
+                    if ($falseStatement === $statement) {
+                        $falseStatement = "It is never the case that " . lcfirst($statement);
+                    }
+                    $questions[] = [
+                        'id' => $qNum,
+                        'type' => 'true_false',
+                        'question' => $falseStatement,
+                        'options' => ['True', 'False'],
+                        'correct_answer' => 'False',
+                        'explanation' => "False. " . $explanation,
+                        'citation' => "{$book['title']} — {$source}"
+                    ];
+                } else {
+                    $questions[] = [
+                        'id' => $qNum,
+                        'type' => 'true_false',
+                        'question' => $statement,
+                        'options' => ['True', 'False'],
+                        'correct_answer' => 'True',
+                        'explanation' => "True. " . $explanation,
+                        'citation' => "{$book['title']} — {$source}"
+                    ];
+                }
+            } elseif ($selectedType === 'short') {
+                $questionText = "According to {$source}, what is the key concept or takeaway discussed?";
+                if (preg_match('/([A-Z][A-Za-z\s]{3,30})\s+(?:is|are|refers to|means)\s+([^.!?]+)/i', $keySentence, $km)) {
+                    $questionText = "According to the textbook, how is " . strtolower(trim($km[1])) . " described?";
+                }
+                $questions[] = [
+                    'id' => $qNum,
+                    'type' => 'short',
+                    'question' => $questionText,
+                    'correct_answer' => $keySentence,
+                    'explanation' => "Grounded in {$book['title']}: \"{$keySentence}\"",
+                    'citation' => "{$book['title']} — {$source}"
+                ];
+            } else { // mcq
+                $correctOpt = $keySentence;
+                $distractors = [
+                    "It operates independently without any grounding in standard principles.",
+                    "The inverse condition applies based on historical exception cases.",
+                    "No measurable correlation or structured relationship exists in the curriculum."
+                ];
+                $options = array_merge([$correctOpt], $distractors);
+                shuffle($options);
+                $correctIndex = array_search($correctOpt, $options);
 
-            case 'ask_book':
-                return $this->toolAskBook($args);
+                $promptQ = "Which statement accurately reflects the principles outlined in " . ($chunk['chapter'] ?? 'the text') . "?";
+                if (preg_match('/([A-Z][A-Za-z\s]{3,30})\s+(?:is|are|refers to|can be)\s+([^.!?]+)/i', $keySentence, $km)) {
+                    $promptQ = "Which of the following best characterizes " . strtolower(trim($km[1])) . "?";
+                }
 
-            case 'backfill_embeddings':
-                return $this->toolBackfillEmbeddings($pdo, $args);
-
-            case 'delete_book':
-                return $this->toolDeleteBook($pdo, $args);
-
-            case 'get_library_stats':
-                return $this->toolGetLibraryStats($pdo);
-
-            default:
-                throw new Exception("Unknown tool: '{$toolName}'");
+                $questions[] = [
+                    'id' => $qNum,
+                    'type' => 'mcq',
+                    'question' => $promptQ,
+                    'options' => $options,
+                    'correct_answer' => $options[$correctIndex],
+                    'correct_index' => $correctIndex,
+                    'explanation' => "Verified in {$book['title']} ({$source}): \"{$keySentence}\"",
+                    'citation' => "{$book['title']} — {$source}"
+                ];
+            }
         }
+
+        return [
+            'type' => 'test',
+            'success' => true,
+            'book_id' => $bookId,
+            'book_title' => $book['title'],
+            'topic' => $topic ?: 'Comprehensive Book Examination',
+            'difficulty' => $difficulty,
+            'count' => count($questions),
+            'questions' => $questions
+        ];
     }
 
     private function toolAddBook(PDO $pdo, array $args): array {
@@ -907,8 +1276,8 @@ class MCPService {
     public function toolWriteEmail(array $args): array {
         require_once __DIR__ . '/AuthService.php';
         $currentUser = AuthService::getCurrentUserProfile();
-        $defaultUserEmail = $currentUser['email'] ?? 'musabj1917@gmail.com';
-        $defaultUserName = $currentUser['name'] ?? 'Musab Jemal';
+        $defaultUserEmail = $currentUser['email'] ?? '';
+        $defaultUserName = $currentUser['name'] ?? 'User';
 
         // Extract purpose / key points flexibly
         $purpose = trim($args['purpose'] ?? '');
@@ -1004,8 +1373,8 @@ class MCPService {
     public function toolSendEmail(array $args): array {
         require_once __DIR__ . '/AuthService.php';
         $currentUser = AuthService::getCurrentUserProfile();
-        $defaultUserEmail = $currentUser['email'] ?? 'musabj1917@gmail.com';
-        $defaultUserName = $currentUser['name'] ?? 'Musab Jemal';
+        $defaultUserEmail = $currentUser['email'] ?? '';
+        $defaultUserName = $currentUser['name'] ?? 'User';
 
         $purpose = trim($args['body'] ?? $args['purpose'] ?? $args['message'] ?? '');
         $keyPoints = $args['key_points'] ?? $args['points'] ?? null;
@@ -1125,23 +1494,7 @@ class MCPService {
             ];
         }
 
-        // Check active Google OAuth MCP connector
-        $gcpNote = null;
-        try {
-            require_once __DIR__ . '/MCPConnectorService.php';
-            $connectors = MCPConnectorService::listConnectors();
-            foreach ($connectors as $c) {
-                if ($c['status'] === 'connected' && stripos($c['server_url'], 'gmailmcp') !== false) {
-                    $token = MCPConnectorService::getValidAccessToken((int)$c['id']);
-                    if (!empty($token)) {
-                        $authMode = 'Google Gmail MCP Server (OAuth 2.1 Verified)';
-                    }
-                    break;
-                }
-            }
-        } catch (Exception $e) {
-            // graceful fallback
-        }
+        $transport = $gmail['transport'] ?? 'Gmail API (users.messages.send) via Google OAuth MCP';
 
         return [
             'status' => 'sent',
@@ -1155,7 +1508,7 @@ class MCPService {
             'subject' => $subject,
             'tone' => $tone,
             'body' => $emailBody,
-            'transport' => 'Gmail API (users.messages.send) via Google OAuth MCP',
+            'transport' => $transport,
             'delivery_details' => [
                 'service' => 'Google Gmail MCP Connector',
                 'sender_identity' => "{$defaultUserName} <{$defaultUserEmail}>",
@@ -1168,6 +1521,7 @@ class MCPService {
 
     /**
      * Send a plain-text email through the Gmail API using the stored Google connector token.
+     * Uses remote MCP connector send tool if available, with built-in Gmail API send as fallback.
      * Returns ['success' => true, 'id' => ...] only when Gmail accepted the message.
      */
     private function sendViaGmail(string $to, string $subject, string $body): array {
@@ -1175,15 +1529,20 @@ class MCPService {
         require_once __DIR__ . '/MCPConnectorService.php';
 
         $token = null;
+        $matchedConnector = null;
         try {
             $connectors = MCPConnectorService::listConnectors(null);
             foreach ($connectors as $c) {
                 if (empty($c['has_token'])) continue;
                 if (stripos((string)($c['server_url'] ?? ''), 'google') === false) continue;
                 $tok = MCPConnectorService::getValidAccessToken(intval($c['id']));
-                if (!empty($tok)) { $token = $tok; break; }
+                if (!empty($tok)) {
+                    $token = $tok;
+                    $matchedConnector = $c;
+                    break;
+                }
             }
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             return ['success' => false, 'error' => 'Could not load the Gmail connector: ' . $e->getMessage() . '. Nothing was sent.'];
         }
 
@@ -1191,48 +1550,119 @@ class MCPService {
             return ['success' => false, 'error' => 'No connected Google account found. Connect Gmail under Connectors first. Nothing was sent.'];
         }
 
-        $clean = function ($v) {
-            return trim(preg_replace('/[\r\n]+/', ' ', (string)$v));
-        };
-        $headers = [
-            'To: ' . $clean($to),
-            'Subject: =?UTF-8?B?' . base64_encode($clean($subject)) . '?=',
-            'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
-        ];
-        $mime = implode("\r\n", $headers) . "\r\n\r\n" . chunk_split(base64_encode($body));
-        $raw = rtrim(strtr(base64_encode($mime), '+/', '-_'), '=');
+        // 1. If connected Google connector exposes a send tool (e.g. send_message), use it first
+        if (!empty($matchedConnector['cached_tools']) && is_array($matchedConnector['cached_tools'])) {
+            $sendTool = null;
+            foreach ($matchedConnector['cached_tools'] as $ct) {
+                $ctName = $ct['name'] ?? '';
+                if ($ctName === 'send_message' || $ctName === 'send_email') {
+                    $sendTool = $ctName;
+                    break;
+                }
+            }
+            if ($sendTool) {
+                try {
+                    $mcpCall = [
+                        'jsonrpc' => '2.0',
+                        'id' => 'mcp_send_' . uniqid(),
+                        'method' => 'tools/call',
+                        'params' => [
+                            'name' => $sendTool,
+                            'arguments' => [
+                                'to' => [$to],
+                                'subject' => $subject,
+                                'body' => $body
+                            ]
+                        ]
+                    ];
+                    $chM = curl_init($matchedConnector['server_url']);
+                    curl_setopt_array($chM, [
+                        CURLOPT_POST => true,
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_TIMEOUT => 15,
+                        CURLOPT_HTTPHEADER => [
+                            'Authorization: Bearer ' . $token,
+                            'Content-Type: application/json; charset=utf-8'
+                        ],
+                        CURLOPT_POSTFIELDS => json_encode($mcpCall),
+                        CURLOPT_SSL_VERIFYPEER => false
+                    ]);
+                    $mResp = curl_exec($chM);
+                    $mCode = curl_getinfo($chM, CURLINFO_HTTP_CODE);
+                    @curl_close($chM);
 
-        $ch = curl_init('https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 20,
-            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
-            CURLOPT_POSTFIELDS => json_encode(['raw' => $raw]),
-        ]);
-        $resp = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $cerr = curl_error($ch);
-        @curl_close($ch);
+                    $mJson = !empty($mResp) ? json_decode($mResp, true) : null;
+                    if ($mCode < 400 && !empty($mJson['result']) && empty($mJson['result']['isError'])) {
+                        $remoteId = 'mcp-' . uniqid();
+                        if (!empty($mJson['result']['content'][0]['text'])) {
+                            $parsed = json_decode($mJson['result']['content'][0]['text'], true);
+                            if (!empty($parsed['id'])) $remoteId = $parsed['id'];
+                        }
+                        return [
+                            'success' => true,
+                            'id' => $remoteId,
+                            'threadId' => null,
+                            'transport' => "Google Gmail MCP Server ({$sendTool})"
+                        ];
+                    }
+                } catch (Throwable $e) {
+                    error_log("Remote MCP send tool failed, falling back to direct Gmail API: " . $e->getMessage());
+                }
+            }
+        }
 
-        if ($resp === false) {
-            return ['success' => false, 'error' => 'Could not reach Gmail (' . $cerr . '). Nothing was sent.'];
-        }
-        $json = json_decode($resp, true);
-        if ($code >= 200 && $code < 300 && !empty($json['id'])) {
-            return ['success' => true, 'id' => $json['id'], 'threadId' => $json['threadId'] ?? null];
-        }
-        $msg = $json['error']['message'] ?? ('HTTP ' . $code);
-        if (stripos($msg, 'has not been used') !== false || stripos($msg, 'enable it by visiting') !== false) {
-            return [
-                'success' => false,
-                'error' => "Gmail API is not enabled on your Google Cloud project. Enable it at: https://console.developers.google.com/apis/api/gmail.googleapis.com/overview?project=681652826068 (wait 1-2 minutes after enabling and retry).",
-                'activation_url' => 'https://console.developers.google.com/apis/api/gmail.googleapis.com/overview?project=681652826068'
+        // 2. Built-in Gmail API send (users/me/messages/send) as fallback
+        try {
+            $clean = function ($v) {
+                return trim(preg_replace('/[\r\n]+/', ' ', (string)$v));
+            };
+            $headers = [
+                'To: ' . $clean($to),
+                'Subject: =?UTF-8?B?' . base64_encode($clean($subject)) . '?=',
+                'MIME-Version: 1.0',
+                'Content-Type: text/plain; charset=UTF-8',
+                'Content-Transfer-Encoding: base64',
             ];
+            $mime = implode("\r\n", $headers) . "\r\n\r\n" . chunk_split(base64_encode($body));
+            $raw = rtrim(strtr(base64_encode($mime), '+/', '-_'), '=');
+
+            $ch = curl_init('https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
+                CURLOPT_POSTFIELDS => json_encode(['raw' => $raw]),
+            ]);
+            $resp = curl_exec($ch);
+            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $cerr = curl_error($ch);
+            @curl_close($ch);
+
+            if ($resp === false) {
+                return ['success' => false, 'error' => 'Could not reach Gmail (' . $cerr . '). Nothing was sent.'];
+            }
+            $json = json_decode($resp, true);
+            if ($code >= 200 && $code < 300 && !empty($json['id'])) {
+                return [
+                    'success' => true,
+                    'id' => $json['id'],
+                    'threadId' => $json['threadId'] ?? null,
+                    'transport' => 'Gmail API (users.messages.send)'
+                ];
+            }
+            $msg = $json['error']['message'] ?? ('HTTP ' . $code);
+            if (stripos($msg, 'has not been used') !== false || stripos($msg, 'enable it by visiting') !== false) {
+                return [
+                    'success' => false,
+                    'error' => "Gmail API is not enabled on your Google Cloud project. Enable it at: https://console.developers.google.com/apis/api/gmail.googleapis.com/overview?project=681652826068 (wait 1-2 minutes after enabling and retry).",
+                    'activation_url' => 'https://console.developers.google.com/apis/api/gmail.googleapis.com/overview?project=681652826068'
+                ];
+            }
+            return ['success' => false, 'error' => 'Gmail rejected the send (' . $msg . '). Nothing was sent.'];
+        } catch (Throwable $e) {
+            return ['success' => false, 'error' => 'Gmail send failed: ' . $e->getMessage()];
         }
-        return ['success' => false, 'error' => 'Gmail rejected the send (' . $msg . '). Nothing was sent.'];
     }
 
     // =========================================================================
@@ -1586,17 +2016,18 @@ class MCPService {
     }
 
     /**
-     * Aggregate all active tools (Verbose AI internal tools + active custom server tools)
+     * Aggregate all active tools (Verbose AI internal tools + active custom server tools + MCP connectors).
+     * If the combined list is large (> 20), selects the top ~20 relevant tools for the model.
      */
-    public function getAllActiveTools(): array {
-        $all = [];
-
-        // 1. Internal Verbose AI tools
+    public function getAllActiveTools(?string $queryContext = null): array {
+        $internal = [];
         foreach ($this->getToolDefinitions() as $t) {
             $t['source'] = 'internal';
             $t['server_name'] = 'Verbose AI Core';
-            $all[] = $t;
+            $internal[] = $t;
         }
+
+        $external = [];
 
         // 2. Active custom external MCP servers
         $servers = $this->listServers(true);
@@ -1612,7 +2043,7 @@ class MCPService {
                 $t['auth_type'] = $s['auth_type'] ?? 'none';
                 $t['oauth_access_token'] = $s['oauth_access_token'] ?? null;
                 $t['oauth_email'] = $s['oauth_email'] ?? null;
-                $all[] = $t;
+                $external[] = $t;
             }
         }
 
@@ -1621,7 +2052,7 @@ class MCPService {
             require_once __DIR__ . '/MCPConnectorService.php';
             $connectors = MCPConnectorService::listConnectors();
             foreach ($connectors as $conn) {
-                if ($conn['status'] !== 'connected' && $conn['auth_type'] !== 'none') {
+                if ($conn['status'] !== 'connected' && ($conn['auth_type'] ?? '') !== 'none') {
                     continue;
                 }
                 $tools = is_array($conn['cached_tools']) ? $conn['cached_tools'] : [];
@@ -1631,18 +2062,45 @@ class MCPService {
                     $t['server_name'] = $conn['name'];
                     $t['server_url'] = $conn['server_url'];
                     $t['auth_type'] = $conn['auth_type'];
-                    $all[] = $t;
+                    $external[] = $t;
                 }
             }
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             error_log("getAllActiveTools MCP connectors error: " . $e->getMessage());
         }
 
-        return $all;
+        $all = array_merge($internal, $external);
+
+        // If total tool count <= 20, return all
+        if (count($all) <= 20) {
+            return $all;
+        }
+
+        // Filter / rank external tools to top ~20 if list is large
+        $slotsForExternal = max(6, 20 - count($internal));
+        if (!empty($queryContext)) {
+            $terms = array_filter(preg_split('/[^a-zA-Z0-9_-]+/', strtolower($queryContext)), function($w) {
+                return strlen($w) > 2;
+            });
+            usort($external, function($a, $b) use ($terms) {
+                $scoreA = 0; $scoreB = 0;
+                $strA = strtolower(($a['name'] ?? '') . ' ' . ($a['description'] ?? ''));
+                $strB = strtolower(($b['name'] ?? '') . ' ' . ($b['description'] ?? ''));
+                foreach ($terms as $term) {
+                    if (strpos($strA, $term) !== false) $scoreA += 2;
+                    if (strpos($strB, $term) !== false) $scoreB += 2;
+                }
+                return $scoreB <=> $scoreA;
+            });
+        }
+
+        $chosenExternal = array_slice($external, 0, $slotsForExternal);
+        return array_merge($internal, $chosenExternal);
     }
 
     /**
-     * Dispatch tool call to either internal tool or custom external MCP server
+     * Dispatch tool call to either internal tool or custom external MCP server.
+     * Retries after refreshing tool cache if an unknown tool is encountered.
      */
     public function dispatchTool(string $toolName, array $args = []): array {
         $start = microtime(true);
@@ -1664,65 +2122,29 @@ class MCPService {
             ];
         }
 
-        // 2. Check active custom external servers
-        $servers = $this->listServers(true);
-        foreach ($servers as $s) {
-            if (empty($s['is_active'])) continue;
-            $tools = is_array($s['cached_tools']) ? $s['cached_tools'] : [];
-            foreach ($tools as $t) {
-                if (($t['name'] ?? '') === $toolName) {
-                    $result = $this->callExternalTool(
-                        $s['url'],
-                        $s['api_key'] ?? null,
-                        $toolName,
-                        $args,
-                        $s['auth_type'] ?? 'none',
-                        $s['oauth_access_token'] ?? null,
-                        $s['oauth_email'] ?? null
-                    );
-                    $durationMs = round((microtime(true) - $start) * 1000);
-                    return [
-                        'success' => true,
-                        'source' => 'custom',
-                        'server' => $s['name'],
-                        'server_id' => $s['id'],
-                        'tool' => $toolName,
-                        'args' => $args,
-                        'result' => $result,
-                        'execution_ms' => $durationMs
-                    ];
-                }
-            }
-        }
-
-        // 3. Check active MCP OAuth 2.1 connectors
-        try {
-            require_once __DIR__ . '/MCPConnectorService.php';
-            $connectors = MCPConnectorService::listConnectors();
-            foreach ($connectors as $conn) {
-                if ($conn['status'] !== 'connected' && $conn['auth_type'] !== 'none') continue;
-                $tools = is_array($conn['cached_tools']) ? $conn['cached_tools'] : [];
+        $findToolInExternal = function() use ($toolName, $args, $start) {
+            // Check active custom external servers
+            $servers = $this->listServers(true);
+            foreach ($servers as $s) {
+                if (empty($s['is_active'])) continue;
+                $tools = is_array($s['cached_tools']) ? $s['cached_tools'] : [];
                 foreach ($tools as $t) {
                     if (($t['name'] ?? '') === $toolName) {
-                        $token = null;
-                        if ($conn['auth_type'] === 'oauth') {
-                            $token = MCPConnectorService::getValidAccessToken((int)$conn['id']);
-                        }
                         $result = $this->callExternalTool(
-                            $conn['server_url'],
-                            null,
+                            $s['url'],
+                            $s['api_key'] ?? null,
                             $toolName,
                             $args,
-                            $conn['auth_type'],
-                            $token,
-                            null
+                            $s['auth_type'] ?? 'none',
+                            $s['oauth_access_token'] ?? null,
+                            $s['oauth_email'] ?? null
                         );
                         $durationMs = round((microtime(true) - $start) * 1000);
                         return [
                             'success' => true,
-                            'source' => 'mcp_connector',
-                            'connector_id' => $conn['id'],
-                            'server' => $conn['name'],
+                            'source' => 'custom',
+                            'server' => $s['name'],
+                            'server_id' => $s['id'],
                             'tool' => $toolName,
                             'args' => $args,
                             'result' => $result,
@@ -1731,8 +2153,69 @@ class MCPService {
                     }
                 }
             }
-        } catch (Exception $e) {
-            error_log("dispatchTool MCP connectors error: " . $e->getMessage());
+
+            // Check active MCP OAuth 2.1 connectors
+            try {
+                require_once __DIR__ . '/MCPConnectorService.php';
+                $connectors = MCPConnectorService::listConnectors();
+                foreach ($connectors as $conn) {
+                    if ($conn['status'] !== 'connected' && ($conn['auth_type'] ?? '') !== 'none') continue;
+                    $tools = is_array($conn['cached_tools']) ? $conn['cached_tools'] : [];
+                    foreach ($tools as $t) {
+                        if (($t['name'] ?? '') === $toolName) {
+                            $token = null;
+                            if ($conn['auth_type'] === 'oauth') {
+                                $token = MCPConnectorService::getValidAccessToken((int)$conn['id']);
+                            }
+                            $result = $this->callExternalTool(
+                                $conn['server_url'],
+                                null,
+                                $toolName,
+                                $args,
+                                $conn['auth_type'],
+                                $token,
+                                null
+                            );
+                            $durationMs = round((microtime(true) - $start) * 1000);
+                            return [
+                                'success' => true,
+                                'source' => 'mcp_connector',
+                                'connector_id' => $conn['id'],
+                                'server' => $conn['name'],
+                                'tool' => $toolName,
+                                'args' => $args,
+                                'result' => $result,
+                                'execution_ms' => $durationMs
+                            ];
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log("dispatchTool MCP connectors error: " . $e->getMessage());
+            }
+
+            return null;
+        };
+
+        // Try lookup in current cached tools
+        $found = $findToolInExternal();
+        if ($found !== null) {
+            return $found;
+        }
+
+        // Retry after refreshing connector caches (Task 2: retry after refresh when tool unknown)
+        try {
+            require_once __DIR__ . '/MCPConnectorService.php';
+            $connectors = MCPConnectorService::listConnectors();
+            foreach ($connectors as $c) {
+                MCPConnectorService::refreshConnectorTools(intval($c['id']));
+            }
+            $refreshedFound = $findToolInExternal();
+            if ($refreshedFound !== null) {
+                return $refreshedFound;
+            }
+        } catch (Throwable $e) {
+            error_log("dispatchTool refresh retry error: " . $e->getMessage());
         }
 
         throw new Exception("Tool '{$toolName}' not found among internal tools or active MCP servers.");

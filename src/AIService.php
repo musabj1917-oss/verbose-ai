@@ -276,7 +276,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tools === null) {
             require_once __DIR__ . '/MCPService.php';
             $mcp = new MCPService();
-            $tools = $mcp->getAllActiveTools();
+            $tools = $mcp->getAllActiveTools($query);
         }
 
         $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $tools);
@@ -388,7 +388,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tools === null) {
             require_once __DIR__ . '/MCPService.php';
             $mcp = new MCPService();
-            $tools = $mcp->getAllActiveTools();
+            $tools = $mcp->getAllActiveTools($query);
         }
 
         $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $tools);
@@ -401,7 +401,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tier === self::TIER_PRO) {
             if (!empty($this->openRouterApiKey)) {
                 $proOrModels = ['deepseek/deepseek-r1', 'meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proOrModels);
+                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proOrModels, $tools);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -410,7 +410,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             }
             if (!empty($this->groqApiKey)) {
                 $proGroqModels = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proGroqModels);
+                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proGroqModels, $tools);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -423,7 +423,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tier === self::TIER_MEDIUM) {
             if (!empty($this->groqApiKey)) {
                 $medGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medGroqModels);
+                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medGroqModels, $tools);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -432,7 +432,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             }
             if (!empty($this->openRouterApiKey)) {
                 $medOrModels = ['meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medOrModels);
+                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medOrModels, $tools);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -445,7 +445,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tier === self::TIER_LIGHT) {
             if (!empty($this->groqApiKey)) {
                 $lightGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b'];
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $lightGroqModels);
+                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $lightGroqModels, $tools);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -700,31 +700,38 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
 
         require_once __DIR__ . '/AuthService.php';
         $userProfile = AuthService::getCurrentUserProfile();
-        $userName = !empty($userProfile['name']) ? $userProfile['name'] : 'Musab Jemal';
-        $userEmail = !empty($userProfile['email']) ? $userProfile['email'] : 'musabj1917@gmail.com';
-        $userIdentityHint = "\n\n=== AUTHENTICATED USER IDENTITY (GOOGLE OAUTH & EMAIL) ===\n" .
-            "User Name: {$userName}\n" .
-            "User Email: {$userEmail}\n" .
-            "Google OAuth Status: Connected & Verified ({$userEmail})\n" .
-            "CRITICAL EMAIL DIRECTIVES:\n" .
-            "- When the user asks to \"send an email\", \"email me\", \"send an email to myself\", \"write and send an email\", or email anyone, autonomously invoke the `send_email` MCP tool to send the email directly using the authenticated Google OAuth MCP connector!\n" .
-            "- When the user asks to \"write an email to myself\" or \"email me\", target recipient {$userEmail} ({$userName}), with sender {$userEmail}.\n" .
-            "- Do not merely provide a placeholder or draft when asked to send an email; use the `send_email` MCP tool so the email is actually dispatched via the Google OAuth transport.\n" .
-            "- NEVER refuse to send or write an email to the user or claim you cannot send an email.";
+        $userName = !empty($userProfile['name']) ? trim($userProfile['name']) : null;
+        $userEmail = !empty($userProfile['email']) ? trim($userProfile['email']) : null;
+
+        $userIdentityHint = "";
+        if (!empty($userEmail)) {
+            $userIdentityHint = "\n\n=== AUTHENTICATED USER IDENTITY ===\n" .
+                ($userName ? "User Name: {$userName}\n" : "") .
+                "User Email: {$userEmail}\n" .
+                "When acting on behalf of the user or communicating with them, reference the authenticated user identity above.";
+        }
 
         $clusterBadge = strtoupper($tier);
 
         $mcpToolsHint = "";
         if (!empty($tools)) {
-            $toolNames = array_map(function($t) { return $t['name']; }, $tools);
-            $mcpToolsHint = "\n\n=== MODEL CONTEXT PROTOCOL (MCP) & WEB TOOLS ===\n" .
-                "You have active access to Model Context Protocol (MCP) tools: " . implode(', ', $toolNames) . ".\n" .
-                "AUTONOMOUS TOOL USAGE:\n" .
-                "- Use `send_email` to send emails directly via your authenticated Google OAuth MCP connector.\n" .
-                "- Use `write_email` when asked specifically to draft or structure email copy without sending.\n" .
-                "- Use `web_search` when the user asks for factual info, real-time news, biographies, web research, or details not in the local library.\n" .
-                "- Use library tools (`search_passages`, `inspect_book_chunks`, `list_books`, `get_library_stats`) for library and chunk lookups.\n" .
-                "- Autonomously invoke tools whenever appropriate to provide a rich, comprehensive answer.";
+            $toolLines = [];
+            foreach ($tools as $t) {
+                $tName = $t['name'] ?? '';
+                $tDesc = trim($t['description'] ?? '');
+                if (empty($tName)) continue;
+                if (mb_strlen($tDesc, 'UTF-8') > 150) {
+                    $tDesc = mb_substr($tDesc, 0, 147, 'UTF-8') . '...';
+                }
+                $toolLines[] = "- `{$tName}`: {$tDesc}";
+            }
+            $mcpToolsHint = "\n\n=== AVAILABLE TOOLS ===\n" .
+                "You have access to the following tools:\n" .
+                implode("\n", $toolLines) . "\n" .
+                "AUTONOMOUS TOOL EXECUTION:\n" .
+                "- Autonomously invoke available tools whenever helpful to fulfill user requests.\n" .
+                "- Rely on the official tool descriptions and input schemas provided in your function definitions for parameters and capabilities.\n" .
+                "- Never simulate or fabricate the result of an action when a tool is available to perform it directly.";
         }
 
         if (empty($bookTitle)) {
@@ -829,7 +836,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                             $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
                             $executedCalls[] = $dispatchResult;
                             $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
-                        } catch (Exception $e) {
+                        } catch (Throwable $e) {
                             $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
                             $resStr = json_encode(['error' => $e->getMessage()]);
                         }
@@ -882,7 +889,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         try {
                             $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
                             $executedCalls = [$dispatchResult];
-                        } catch (Exception $e) {
+                        } catch (Throwable $e) {
                             $executedCalls = [['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()]];
                         }
                         $summary = self::summarizeToolResults($executedCalls);
@@ -908,12 +915,14 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'error' => 'Groq inference failed'];
     }
 
-    private function callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['qwen/qwen3.8-27b']) {
+    private function callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['qwen/qwen3.8-27b'], array $tools = []) {
         $url = "https://api.groq.com/openai/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
+        $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
 
         foreach ($models as $model) {
             $accumulated = "";
+            $toolCalls = [];
             $payload = [
                 'model' => $model,
                 'temperature' => 0.4,
@@ -921,17 +930,75 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 'stream' => true,
                 'messages' => $messages
             ];
+            if (!empty($openAiTools)) {
+                $payload['tools'] = $openAiTools;
+                $payload['tool_choice'] = 'auto';
+            }
             $headers = [
                 'Content-Type: application/json',
                 'Authorization: Bearer ' . $this->groqApiKey
             ];
-            $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated);
-            if ($res && !empty($accumulated)) {
-                return [
-                    'success' => true,
-                    'answer' => $accumulated,
-                    'model' => $model
-                ];
+            $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated, $toolCalls);
+            if ($res) {
+                if (!empty($toolCalls)) {
+                    require_once __DIR__ . '/MCPService.php';
+                    $mcp = new MCPService();
+                    $executedCalls = [];
+                    $stepMessages = $messages;
+                    $stepMessages[] = [
+                        'role' => 'assistant',
+                        'content' => null,
+                        'tool_calls' => $toolCalls
+                    ];
+
+                    foreach ($toolCalls as $tc) {
+                        $toolName = $tc['function']['name'] ?? '';
+                        $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                        try {
+                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
+                            $executedCalls[] = $dispatchResult;
+                            $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
+                        } catch (Throwable $e) {
+                            $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
+                            $resStr = json_encode(['error' => $e->getMessage()]);
+                        }
+                        $stepMessages[] = [
+                            'role' => 'tool',
+                            'tool_call_id' => $tc['id'],
+                            'content' => $resStr
+                        ];
+                    }
+
+                    $synthPayload = [
+                        'model' => $model,
+                        'temperature' => 0.4,
+                        'max_tokens' => 4096,
+                        'stream' => true,
+                        'messages' => $stepMessages
+                    ];
+                    $synthAccumulated = "";
+                    $synthToolCalls = [];
+                    $this->httpStream($url, $synthPayload, $headers, $onToken, $synthAccumulated, $synthToolCalls);
+                    $finalText = !empty($synthAccumulated) ? $synthAccumulated : self::summarizeToolResults($executedCalls);
+                    if (empty($synthAccumulated) && is_callable($onToken)) {
+                        $onToken($finalText);
+                    }
+                    return [
+                        'success' => true,
+                        'answer' => $finalText,
+                        'model' => $model,
+                        'tool_calls' => $executedCalls
+                    ];
+                }
+
+                if (!empty($accumulated)) {
+                    return [
+                        'success' => true,
+                        'answer' => $accumulated,
+                        'model' => $model,
+                        'tool_calls' => []
+                    ];
+                }
             }
         }
         return ['success' => false];
@@ -982,7 +1049,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                             $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
                             $executedCalls[] = $dispatchResult;
                             $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
-                        } catch (Exception $e) {
+                        } catch (Throwable $e) {
                             $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
                             $resStr = json_encode(['error' => $e->getMessage()]);
                         }
@@ -1038,12 +1105,14 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'error' => 'OpenRouter inference failed'];
     }
 
-    private function callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct']) {
+    private function callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], array $tools = []) {
         $url = "https://openrouter.ai/api/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
+        $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
 
         foreach ($models as $model) {
             $accumulated = "";
+            $toolCalls = [];
             $payload = [
                 'model' => $model,
                 'temperature' => 0.4,
@@ -1051,19 +1120,77 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 'stream' => true,
                 'messages' => $messages
             ];
+            if (!empty($openAiTools)) {
+                $payload['tools'] = $openAiTools;
+                $payload['tool_choice'] = 'auto';
+            }
             $headers = [
                 'Content-Type: application/json',
                 'Authorization: Bearer ' . $this->openRouterApiKey,
                 'HTTP-Referer: https://verboseai.vercel.app',
                 'X-Title: Verbose AI'
             ];
-            $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated);
-            if ($res && !empty($accumulated)) {
-                return [
-                    'success' => true,
-                    'answer' => $accumulated,
-                    'model' => $model
-                ];
+            $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated, $toolCalls);
+            if ($res) {
+                if (!empty($toolCalls)) {
+                    require_once __DIR__ . '/MCPService.php';
+                    $mcp = new MCPService();
+                    $executedCalls = [];
+                    $stepMessages = $messages;
+                    $stepMessages[] = [
+                        'role' => 'assistant',
+                        'content' => null,
+                        'tool_calls' => $toolCalls
+                    ];
+
+                    foreach ($toolCalls as $tc) {
+                        $toolName = $tc['function']['name'] ?? '';
+                        $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                        try {
+                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
+                            $executedCalls[] = $dispatchResult;
+                            $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
+                        } catch (Throwable $e) {
+                            $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
+                            $resStr = json_encode(['error' => $e->getMessage()]);
+                        }
+                        $stepMessages[] = [
+                            'role' => 'tool',
+                            'tool_call_id' => $tc['id'],
+                            'content' => $resStr
+                        ];
+                    }
+
+                    $synthPayload = [
+                        'model' => $model,
+                        'temperature' => 0.4,
+                        'max_tokens' => 4096,
+                        'stream' => true,
+                        'messages' => $stepMessages
+                    ];
+                    $synthAccumulated = "";
+                    $synthToolCalls = [];
+                    $this->httpStream($url, $synthPayload, $headers, $onToken, $synthAccumulated, $synthToolCalls);
+                    $finalText = !empty($synthAccumulated) ? $synthAccumulated : self::summarizeToolResults($executedCalls);
+                    if (empty($synthAccumulated) && is_callable($onToken)) {
+                        $onToken($finalText);
+                    }
+                    return [
+                        'success' => true,
+                        'answer' => $finalText,
+                        'model' => $model,
+                        'tool_calls' => $executedCalls
+                    ];
+                }
+
+                if (!empty($accumulated)) {
+                    return [
+                        'success' => true,
+                        'answer' => $accumulated,
+                        'model' => $model,
+                        'tool_calls' => []
+                    ];
+                }
             }
         }
         return ['success' => false];
@@ -1134,7 +1261,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
                         $executedCalls[] = $dispatchResult;
                         $toolResultData = $dispatchResult['result'];
-                    } catch (Exception $e) {
+                    } catch (Throwable $e) {
                         $executedCalls[] = [
                             'success' => false,
                             'tool' => $toolName,
@@ -1194,17 +1321,18 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'error' => 'All Gemini models attempted'];
     }
 
-    private function httpStream($url, $data, $headers, $onToken, &$accumulated) {
+    private function httpStream($url, $data, $headers, $onToken, &$accumulated, &$toolCalls = []) {
         $ch = curl_init($url);
         curl_setopt($ch, CURLOPT_POST, true);
         $jsonPayload = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         curl_setopt($ch, CURLOPT_POSTFIELDS, $jsonPayload);
         curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 20);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
         curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
         $buffer = "";
+        $toolCallsMap = [];
 
-        curl_setopt($ch, CURLOPT_WRITEFUNCTION, function($ch, $chunk) use (&$buffer, &$accumulated, $onToken) {
+        curl_setopt($ch, CURLOPT_WRITEFUNCTION, function($ch, $chunk) use (&$buffer, &$accumulated, &$toolCallsMap, $onToken) {
             $buffer .= $chunk;
             while (($pos = strpos($buffer, "\n")) !== false) {
                 $line = substr($buffer, 0, $pos);
@@ -1214,11 +1342,36 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     $jsonStr = substr($line, 6);
                     if ($jsonStr === '[DONE]') continue;
                     $decoded = json_decode($jsonStr, true);
-                    if (isset($decoded['choices'][0]['delta']['content'])) {
+                    if (isset($decoded['choices'][0]['delta']['content']) && is_string($decoded['choices'][0]['delta']['content'])) {
                         $token = $decoded['choices'][0]['delta']['content'];
                         $accumulated .= $token;
                         if (is_callable($onToken)) {
                             $onToken($token);
+                        }
+                    }
+                    if (!empty($decoded['choices'][0]['delta']['tool_calls']) && is_array($decoded['choices'][0]['delta']['tool_calls'])) {
+                        foreach ($decoded['choices'][0]['delta']['tool_calls'] as $tc) {
+                            $idx = $tc['index'] ?? 0;
+                            if (!isset($toolCallsMap[$idx])) {
+                                $toolCallsMap[$idx] = [
+                                    'id' => $tc['id'] ?? ('call_' . uniqid()),
+                                    'type' => 'function',
+                                    'function' => [
+                                        'name' => $tc['function']['name'] ?? '',
+                                        'arguments' => $tc['function']['arguments'] ?? ''
+                                    ]
+                                ];
+                            } else {
+                                if (!empty($tc['id'])) {
+                                    $toolCallsMap[$idx]['id'] = $tc['id'];
+                                }
+                                if (!empty($tc['function']['name'])) {
+                                    $toolCallsMap[$idx]['function']['name'] .= $tc['function']['name'];
+                                }
+                                if (!empty($tc['function']['arguments'])) {
+                                    $toolCallsMap[$idx]['function']['arguments'] .= $tc['function']['arguments'];
+                                }
+                            }
                         }
                     }
                 }
@@ -1232,6 +1385,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         if (!$success || $code < 200 || $code >= 300) {
             return false;
         }
+        $toolCalls = array_values($toolCallsMap);
         return true;
     }
 
@@ -1276,18 +1430,18 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             $mcp = new MCPService();
             require_once __DIR__ . '/AuthService.php';
             $currentUser = AuthService::getCurrentUserProfile();
-            $userEmail = !empty($currentUser['email']) ? $currentUser['email'] : 'musabj1917@gmail.com';
-            $userName = !empty($currentUser['name']) ? $currentUser['name'] : 'Musab Jemal';
+            $userEmail = !empty($currentUser['email']) ? $currentUser['email'] : null;
+            $userName = !empty($currentUser['name']) ? $currentUser['name'] : 'User';
             $isToSelf = preg_match('/\b(myself|me|self|my\s*email|to\s+me|to\s+myself)\b/i', $query);
             if ($isToSelf) {
-                $recipient = "{$userName} <{$userEmail}>";
+                $recipient = $userEmail ? "{$userName} <{$userEmail}>" : $userName;
             } elseif (preg_match('/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/', $query, $emailMatch)) {
                 $recipient = $emailMatch[0];
             } elseif (preg_match('/\b(?:to|for)\s+([A-Za-z0-9_.\s]+?)(?:\s+(?:asking|requesting|regarding|about|to|reminding|informing|with|thanking)\b|$)/i', $query, $nameMatch)) {
                 $extracted = trim($nameMatch[1]);
                 $recipient = (!empty($extracted) && strlen($extracted) < 40) ? $extracted : 'Valued Recipient';
             } else {
-                $recipient = "{$userName} <{$userEmail}>";
+                $recipient = $userEmail ? "{$userName} <{$userEmail}>" : 'Valued Recipient';
             }
 
             $isSendIntent = preg_match('/\b(send|dispatch|deliver)\b/i', $query) || $isToSelf;

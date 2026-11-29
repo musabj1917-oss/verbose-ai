@@ -109,7 +109,27 @@ if (strpos($uri, '/api/mcp/') === 0) {
         exit;
     }
 
-    // 5. Delete Connector (/api/mcp/connectors/:id)
+    // 5. Refresh Connector Tools (/api/mcp/connectors/:id/refresh or /api/mcp/connectors/refresh)
+    if (preg_match('#^/api/mcp/connectors/(\d+)/refresh$#', $uri, $matches) && ($method === 'POST' || $method === 'GET')) {
+        $connectorId = intval($matches[1]);
+        $res = MCPConnectorService::refreshConnectorTools($connectorId);
+        echo json_encode($res);
+        exit;
+    }
+
+    if (($uri === '/api/mcp/connectors/refresh' || $uri === '/api/mcp/refresh') && ($method === 'POST' || $method === 'GET')) {
+        $connectors = MCPConnectorService::listConnectors(null);
+        $refreshed = [];
+        foreach ($connectors as $c) {
+            if ($c['status'] === 'connected' || ($c['auth_type'] ?? '') === 'none') {
+                $refreshed[$c['id']] = MCPConnectorService::refreshConnectorTools(intval($c['id']));
+            }
+        }
+        echo json_encode(['success' => true, 'refreshed' => $refreshed]);
+        exit;
+    }
+
+    // 6. Delete Connector (/api/mcp/connectors/:id)
     if (preg_match('#^/api/mcp/connectors/(\d+)$#', $uri, $matches) && $method === 'DELETE') {
         $connectorId = intval($matches[1]);
         $res = MCPConnectorService::deleteConnector($connectorId);

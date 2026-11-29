@@ -17,45 +17,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 require_once __DIR__ . '/../src/MCPService.php';
 
-$mcpService = new MCPService();
+try {
+    $mcpService = new MCPService();
 
-// Handle GET for server discovery / ping
-if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    echo json_encode([
-        'name' => 'verbose-ai',
-        'version' => '1.0.0',
-        'protocol' => 'mcp/2024-11-05',
-        'status' => 'online',
-        'endpoint' => '/api/mcp',
-        'tools_count' => count($mcpService->getToolDefinitions()),
-        'documentation' => 'Send JSON-RPC 2.0 POST requests to this endpoint.'
-    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-    exit;
-}
+    // Handle GET for server discovery / ping
+    if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        echo json_encode([
+            'name' => 'verbose-ai',
+            'version' => '1.0.0',
+            'protocol' => 'mcp/2024-11-05',
+            'status' => 'online',
+            'endpoint' => '/api/mcp',
+            'tools_count' => count($mcpService->getToolDefinitions()),
+            'documentation' => 'Send JSON-RPC 2.0 POST requests to this endpoint.'
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
 
-// Read JSON-RPC payload from POST body
-$rawBody = file_get_contents('php://input');
-if (empty($rawBody)) {
-    http_response_code(400);
+    // Read JSON-RPC payload from POST body
+    $rawBody = file_get_contents('php://input');
+    if (empty($rawBody)) {
+        http_response_code(200);
+        echo json_encode([
+            'jsonrpc' => '2.0',
+            'id' => null,
+            'error' => ['code' => -32700, 'message' => 'Parse error: Empty request body']
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $request = json_decode($rawBody, true);
+    if (!is_array($request)) {
+        http_response_code(200);
+        echo json_encode([
+            'jsonrpc' => '2.0',
+            'id' => null,
+            'error' => ['code' => -32700, 'message' => 'Parse error: Invalid JSON']
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    // Execute through MCPService
+    $response = $mcpService->handleRequest($request);
+    http_response_code(200);
+    echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+} catch (Throwable $t) {
+    error_log("MCP endpoint Throwable: " . $t->getMessage() . "\n" . $t->getTraceAsString());
+    http_response_code(200);
     echo json_encode([
         'jsonrpc' => '2.0',
-        'id' => null,
-        'error' => ['code' => -32700, 'message' => 'Parse error: Empty request body']
-    ]);
-    exit;
+        'id' => $request['id'] ?? null,
+        'error' => [
+            'code' => -32603,
+            'message' => 'Internal MCP server error: ' . $t->getMessage()
+        ]
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }
-
-$request = json_decode($rawBody, true);
-if (!is_array($request)) {
-    http_response_code(400);
-    echo json_encode([
-        'jsonrpc' => '2.0',
-        'id' => null,
-        'error' => ['code' => -32700, 'message' => 'Parse error: Invalid JSON']
-    ]);
-    exit;
-}
-
-// Execute through MCPService
-$response = $mcpService->handleRequest($request);
-echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

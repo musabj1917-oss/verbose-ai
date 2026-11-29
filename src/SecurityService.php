@@ -78,6 +78,10 @@ class SecurityService {
         if (!empty($googleSecret)) {
             $candidateKeys[] = hash('sha256', $googleSecret, true);
         }
+        $rawHex = Config::get('MCP_ENCRYPTION_KEY', '');
+        if (!empty($rawHex) && ctype_xdigit($rawHex) && strlen($rawHex) === 64) {
+            $candidateKeys[] = hex2bin($rawHex);
+        }
         $candidateKeys[] = hash('sha256', 'verbose-ai-mcp-default-key-2026', true);
 
         foreach ($candidateKeys as $key) {

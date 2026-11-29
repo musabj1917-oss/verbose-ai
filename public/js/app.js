@@ -1486,6 +1486,30 @@ document.addEventListener('DOMContentLoaded', () => {
         <pre class="tool-code-block" style="${!isSuccess ? 'color: #ff8888;' : ''}">${escapeHtml(resPretty)}</pre>
       `;
 
+      if (isSuccess && toolName === 'create_flashcards') {
+        let deckData = tc.result;
+        if (typeof deckData === 'string') {
+          try { deckData = JSON.parse(deckData); } catch (e) {}
+        }
+        if (deckData && (deckData.flashcards || Array.isArray(deckData))) {
+          const deckWrapper = document.createElement('div');
+          deckWrapper.style.marginTop = '12px';
+          deckWrapper.innerHTML = renderFlashcardDeck(deckData);
+          body.appendChild(deckWrapper);
+        }
+      } else if (isSuccess && toolName === 'create_test') {
+        let testData = tc.result;
+        if (typeof testData === 'string') {
+          try { testData = JSON.parse(testData); } catch (e) {}
+        }
+        if (testData && (testData.questions || Array.isArray(testData))) {
+          const testWrapper = document.createElement('div');
+          testWrapper.style.marginTop = '12px';
+          testWrapper.innerHTML = renderTestSheet(testData);
+          body.appendChild(testWrapper);
+        }
+      }
+
       header.addEventListener('click', () => {
         window.SFX?.playBlip(780, 0.03);
         accordion.classList.toggle('open');
@@ -1608,6 +1632,226 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<details class="thought-dropdown"${isOpen ? ' open' : ''}><summary class="thought-summary"><div class="thought-summary-left"><svg class="thought-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg><span class="thought-label">Thought Process</span></div><span class="thought-arrow">&#9662;</span></summary><div class="thought-content">${cleanThought}</div></details>`;
   }
 
+  let artifactCounter = 0;
+
+  function getArtifactTitle(lang) {
+    const map = {
+      'email': 'Email Draft',
+      'prompt': 'System Prompt',
+      'python': 'Python Script',
+      'py': 'Python Script',
+      'javascript': 'JavaScript',
+      'js': 'JavaScript',
+      'typescript': 'TypeScript',
+      'ts': 'TypeScript',
+      'html': 'HTML Document',
+      'css': 'CSS Stylesheet',
+      'sql': 'SQL Query',
+      'json': 'JSON Object',
+      'bash': 'Shell Script',
+      'sh': 'Shell Script',
+      'markdown': 'Markdown',
+      'md': 'Markdown',
+      'text': 'Plain Text',
+      'code': 'Code Block'
+    };
+    return map[lang] || (lang ? `${lang.toUpperCase()} Snippet` : 'Artifact');
+  }
+
+  function getArtifactIcon(lang) {
+    if (lang === 'email') {
+      return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>`;
+    }
+    if (lang === 'prompt') {
+      return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>`;
+    }
+    if (lang === 'sql') {
+      return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>`;
+    }
+    return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>`;
+  }
+
+  function renderArtifactCard(lang, code) {
+    const id = 'art_' + (++artifactCounter);
+    const displayLang = (lang || 'code').toLowerCase().trim();
+    const title = getArtifactTitle(displayLang);
+    const icon = getArtifactIcon(displayLang);
+    const escapedCode = escapeHtml(code.trim());
+
+    return `<div class="artifact-card" id="${id}" data-lang="${escapeHtml(displayLang)}">
+      <div class="artifact-header">
+        <div class="artifact-title-box">
+          <span class="artifact-icon">${icon}</span>
+          <span class="artifact-title">${escapeHtml(title)}</span>
+          <span class="artifact-badge">${escapeHtml(displayLang)}</span>
+        </div>
+        <button type="button" class="artifact-copy-btn" data-target="${id}">
+          <svg class="copy-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+          <span class="copy-text">Copy</span>
+        </button>
+      </div>
+      <div class="artifact-body">
+        <pre class="artifact-code-pane"><code class="artifact-code-content">${escapedCode}</code></pre>
+      </div>
+    </div>`;
+  }
+
+  function renderFlashcardDeck(data) {
+    const cards = data.flashcards || data.cards || (Array.isArray(data) ? data : []);
+    if (!cards || cards.length === 0) return '';
+    const deckId = 'deck_' + (++artifactCounter);
+    const topic = data.topic || data.book_title || 'Study Flashcards';
+    const bookTitle = data.book_title || '';
+    const jsonStr = escapeHtml(JSON.stringify(cards));
+
+    return `<div class="flashcard-deck-artifact" id="${deckId}" data-deck="${jsonStr}" data-index="0" data-known="[]" data-review="[]">
+      <div class="deck-header">
+        <div class="deck-header-left">
+          <span class="deck-badge">🎴 Flashcard Deck</span>
+          <span class="deck-topic-title">${escapeHtml(topic)}</span>
+          ${bookTitle ? `<span class="deck-book-tag">&bull; ${escapeHtml(bookTitle)}</span>` : ''}
+        </div>
+        <div class="deck-header-right">
+          <button type="button" class="deck-action-btn fc-shuffle-btn" data-target="${deckId}" title="Shuffle Deck">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
+            <span>Shuffle</span>
+          </button>
+        </div>
+      </div>
+      <div class="deck-progress-bar-wrap">
+        <div class="deck-progress-bar" style="width: ${(1 / cards.length) * 100}%"></div>
+      </div>
+      <div class="deck-card-viewport">
+        <div class="flashcard-card" data-target="${deckId}">
+          <div class="flashcard-face flashcard-front">
+            <div class="fc-card-top">
+              <span class="fc-counter">Card <span class="fc-cur-num">1</span> of ${cards.length}</span>
+              <span class="fc-flip-hint">Click card to flip ↻</span>
+            </div>
+            <div class="fc-card-body fc-front-text">${escapeHtml(cards[0].front || '')}</div>
+            <div class="fc-card-bottom">
+              <span class="fc-card-tip">Tap or click to reveal verified answer</span>
+            </div>
+          </div>
+          <div class="flashcard-face flashcard-back">
+            <div class="fc-card-top">
+              <span class="fc-answer-badge">Verified Grounded Answer</span>
+              <span class="fc-flip-hint">Click to flip back ↻</span>
+            </div>
+            <div class="fc-card-body fc-back-text">${escapeHtml(cards[0].back || '')}</div>
+            <div class="fc-card-bottom">
+              ${cards[0].source ? `<span class="fc-source-pill">📖 ${escapeHtml(cards[0].source)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="deck-controls">
+        <div class="deck-nav-buttons">
+          <button type="button" class="deck-btn fc-prev-btn" data-target="${deckId}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            <span>Prev</span>
+          </button>
+          <button type="button" class="deck-btn fc-next-btn" data-target="${deckId}">
+            <span>Next</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+        </div>
+        <div class="deck-mastery-buttons">
+          <button type="button" class="deck-btn fc-review-btn" data-target="${deckId}" title="Mark for review">
+            <span>Review (<span class="fc-review-count">0</span>)</span>
+          </button>
+          <button type="button" class="deck-btn fc-known-btn" data-target="${deckId}" title="Mark as known">
+            <span>Known (<span class="fc-known-count">0</span>)</span>
+          </button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderTestSheet(data) {
+    const questions = data.questions || [];
+    if (!questions || questions.length === 0) return '';
+    const testId = 'test_' + (++artifactCounter);
+    const title = data.title || data.topic || 'Comprehension Test';
+    const bookTitle = data.book_title || '';
+    const difficulty = (data.difficulty || 'medium').toUpperCase();
+    const jsonStr = escapeHtml(JSON.stringify(data));
+
+    let qHtml = '';
+    questions.forEach((q, idx) => {
+      const qNum = idx + 1;
+      const type = q.type || 'mcq';
+      let answerArea = '';
+
+      if (type === 'mcq' && Array.isArray(q.options)) {
+        answerArea = `<div class="test-options-group">` +
+          q.options.map((opt, oIdx) => {
+            const letter = String.fromCharCode(65 + oIdx);
+            return `<label class="test-option-label">
+              <input type="radio" name="q_${testId}_${qNum}" value="${escapeHtml(opt)}" data-qindex="${idx}">
+              <span class="test-option-letter">${letter}</span>
+              <span class="test-option-text">${escapeHtml(opt)}</span>
+            </label>`;
+          }).join('') +
+        `</div>`;
+      } else if (type === 'true_false') {
+        answerArea = `<div class="test-tf-group">
+          <label class="test-tf-label">
+            <input type="radio" name="q_${testId}_${qNum}" value="True" data-qindex="${idx}">
+            <span class="test-tf-box">True</span>
+          </label>
+          <label class="test-tf-label">
+            <input type="radio" name="q_${testId}_${qNum}" value="False" data-qindex="${idx}">
+            <span class="test-tf-box">False</span>
+          </label>
+        </div>`;
+      } else { // short answer
+        answerArea = `<div class="test-short-group">
+          <input type="text" class="test-input-field" placeholder="Type your answer here..." data-qindex="${idx}">
+        </div>`;
+      }
+
+      qHtml += `<div class="test-question-item" data-qindex="${idx}">
+        <div class="test-q-header">
+          <span class="test-q-badge">Question ${qNum}</span>
+          <span class="test-q-type">${escapeHtml(type.replace('_', ' '))}</span>
+        </div>
+        <div class="test-q-prompt">${escapeHtml(q.question || '')}</div>
+        ${answerArea}
+        <div class="test-q-feedback" style="display:none;">
+          <div class="test-q-answer-reveal"></div>
+          <div class="test-q-explanation">${escapeHtml(q.explanation || '')}</div>
+          ${q.citation ? `<div class="test-q-citation">📖 ${escapeHtml(q.citation)}</div>` : ''}
+        </div>
+      </div>`;
+    });
+
+    return `<div class="test-sheet-artifact" id="${testId}" data-test="${jsonStr}">
+      <div class="test-header">
+        <div class="test-header-left">
+          <span class="test-badge">📝 Test Sheet</span>
+          <span class="test-title">${escapeHtml(title)}</span>
+          ${bookTitle ? `<span class="test-book-tag">&bull; ${escapeHtml(bookTitle)}</span>` : ''}
+          <span class="test-difficulty-pill difficulty-${difficulty.toLowerCase()}">${difficulty}</span>
+        </div>
+        <div class="test-header-right">
+          <button type="button" class="test-action-btn test-print-btn" data-target="${testId}" title="Print or Export Test Sheet">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+            <span>Print / Export</span>
+          </button>
+        </div>
+      </div>
+      <div class="test-score-banner" style="display:none;"></div>
+      <div class="test-questions-list">
+        ${qHtml}
+      </div>
+      <div class="test-footer-actions">
+        <button type="button" class="test-submit-btn test-check-btn" data-target="${testId}">Check Answers</button>
+        <button type="button" class="test-secondary-btn test-retake-btn" data-target="${testId}" style="display:none;">Retake Test</button>
+      </div>
+    </div>`;
+  }
+
   function formatMarkdown(text) {
     if (!text) return '';
 
@@ -1629,18 +1873,460 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    const formattedBody = escapeHtml(mainText)
+    // Check if the whole text is raw JSON for flashcards or tests
+    const trimmed = mainText.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed.type === 'flashcards' || Array.isArray(parsed.flashcards) || Array.isArray(parsed.cards)) {
+          return thoughtHtml + renderFlashcardDeck(parsed);
+        }
+        if (parsed.type === 'test' || Array.isArray(parsed.questions)) {
+          return thoughtHtml + renderTestSheet(parsed);
+        }
+      } catch (e) {}
+    } else if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          if (parsed[0].front) return thoughtHtml + renderFlashcardDeck({ flashcards: parsed });
+          if (parsed[0].question) return thoughtHtml + renderTestSheet({ questions: parsed });
+        }
+      } catch (e) {}
+    }
+
+    // Extract fenced code blocks with placeholders
+    const codeBlocks = [];
+    mainText = mainText.replace(/```([a-zA-Z0-9_\-]+)?\n([\s\S]*?)(?:```|$)/g, (match, lang, code) => {
+      const blockId = `___CODE_BLOCK_${codeBlocks.length}___`;
+      const cleanLang = (lang || '').toLowerCase().trim();
+      const cleanCode = code ? code.replace(/\n$/, '') : '';
+
+      let renderedBlock = null;
+      if (cleanLang === 'flashcards' || cleanLang === 'flashcard') {
+        try {
+          const parsed = JSON.parse(cleanCode);
+          renderedBlock = renderFlashcardDeck(Array.isArray(parsed) ? { flashcards: parsed } : parsed);
+        } catch (e) {}
+      } else if (cleanLang === 'test' || cleanLang === 'quiz' || cleanLang === 'exam') {
+        try {
+          const parsed = JSON.parse(cleanCode);
+          renderedBlock = renderTestSheet(parsed);
+        } catch (e) {}
+      } else if (cleanLang === 'json') {
+        try {
+          const parsed = JSON.parse(cleanCode);
+          if (parsed.type === 'flashcards' || Array.isArray(parsed.flashcards)) {
+            renderedBlock = renderFlashcardDeck(parsed);
+          } else if (parsed.type === 'test' || Array.isArray(parsed.questions)) {
+            renderedBlock = renderTestSheet(parsed);
+          }
+        } catch (e) {}
+      }
+
+      if (!renderedBlock) {
+        renderedBlock = renderArtifactCard(cleanLang || 'code', cleanCode);
+      }
+
+      codeBlocks.push(renderedBlock);
+      return `\n\n${blockId}\n\n`;
+    });
+
+    let formattedBody = escapeHtml(mainText)
       .replace(/^### (.*$)/gim, '<h3>$1</h3>')
       .replace(/^## (.*$)/gim, '<h2>$1</h2>')
       .replace(/^# (.*$)/gim, '<h1>$1</h1>')
       .replace(/^> (.*$)/gim, '<blockquote>$1</blockquote>')
       .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
       .replace(/\*(.*?)\*/g, '<em>$1</em>')
+      .replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>')
       .replace(/\[(.*?)\]\((https?:\/\/[^\s\)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="chat-external-link">$1 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:inline-block;vertical-align:middle;margin-left:2px;"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>')
-      .replace(/\n\n/g, '</p><p>')
+      .replace(/\n\n+/g, '</p><p>')
       .replace(/\n/g, '<br>');
 
+    // Reinsert code blocks
+    codeBlocks.forEach((blockHtml, i) => {
+      const placeholder = `___CODE_BLOCK_${i}___`;
+      formattedBody = formattedBody.replace(new RegExp(`(<p>)?${placeholder}(</p>)?`, 'g'), blockHtml);
+    });
+
     return thoughtHtml + (formattedBody ? `<p>${formattedBody}</p>` : '');
+  }
+
+  function navigateFlashcards(deckEl, delta) {
+    const rawDeck = deckEl.getAttribute('data-deck');
+    if (!rawDeck) return;
+    let cards;
+    try {
+      cards = JSON.parse(rawDeck);
+    } catch (e) {
+      return;
+    }
+    if (!Array.isArray(cards) || cards.length === 0) return;
+
+    let curIdx = parseInt(deckEl.getAttribute('data-index') || '0', 10);
+    let nextIdx = (curIdx + delta + cards.length) % cards.length;
+    deckEl.setAttribute('data-index', nextIdx);
+
+    const card = deckEl.querySelector('.flashcard-card');
+    if (card) card.classList.remove('flipped');
+
+    const curNumEl = deckEl.querySelector('.fc-cur-num');
+    if (curNumEl) curNumEl.textContent = (nextIdx + 1);
+
+    const barEl = deckEl.querySelector('.deck-progress-bar');
+    if (barEl) barEl.style.width = `${((nextIdx + 1) / cards.length) * 100}%`;
+
+    const frontEl = deckEl.querySelector('.fc-front-text');
+    if (frontEl) frontEl.textContent = cards[nextIdx].front || '';
+
+    const backEl = deckEl.querySelector('.fc-back-text');
+    if (backEl) backEl.textContent = cards[nextIdx].back || '';
+
+    const sourcePill = deckEl.querySelector('.fc-source-pill');
+    if (sourcePill) {
+      if (cards[nextIdx].source) {
+        sourcePill.style.display = 'inline-block';
+        sourcePill.textContent = '📖 ' + cards[nextIdx].source;
+      } else {
+        sourcePill.style.display = 'none';
+      }
+    }
+
+    window.SFX?.playBlip?.(720, 0.02);
+  }
+
+  function markFlashcardMastery(deckEl, type) {
+    let curIdx = parseInt(deckEl.getAttribute('data-index') || '0', 10);
+    const attr = type === 'known' ? 'data-known' : 'data-review';
+    let setArr = [];
+    try {
+      setArr = JSON.parse(deckEl.getAttribute(attr) || '[]');
+    } catch (e) {}
+
+    if (!setArr.includes(curIdx)) {
+      setArr.push(curIdx);
+      deckEl.setAttribute(attr, JSON.stringify(setArr));
+    }
+
+    const countEl = deckEl.querySelector(type === 'known' ? '.fc-known-count' : '.fc-review-count');
+    if (countEl) countEl.textContent = setArr.length;
+
+    window.SFX?.playBlip?.(type === 'known' ? 880 : 540, 0.03);
+    navigateFlashcards(deckEl, 1);
+  }
+
+  function shuffleFlashcards(deckEl) {
+    const rawDeck = deckEl.getAttribute('data-deck');
+    if (!rawDeck) return;
+    let cards;
+    try {
+      cards = JSON.parse(rawDeck);
+    } catch (e) {
+      return;
+    }
+    if (!Array.isArray(cards) || cards.length <= 1) return;
+
+    for (let i = cards.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [cards[i], cards[j]] = [cards[j], cards[i]];
+    }
+
+    deckEl.setAttribute('data-deck', JSON.stringify(cards));
+    deckEl.setAttribute('data-index', 0);
+    navigateFlashcards(deckEl, 0);
+    window.SFX?.playChime?.();
+  }
+
+  function gradeTest(testEl) {
+    const rawTest = testEl.getAttribute('data-test');
+    if (!rawTest) return;
+    let data;
+    try {
+      data = JSON.parse(rawTest);
+    } catch (e) {
+      return;
+    }
+
+    const questions = data.questions || [];
+    let correctCount = 0;
+    const testId = testEl.id;
+
+    const qItems = testEl.querySelectorAll('.test-question-item');
+    qItems.forEach((qItem, idx) => {
+      const q = questions[idx];
+      if (!q) return;
+
+      const qNum = idx + 1;
+      const type = q.type || 'mcq';
+      let isCorrect = false;
+      let userAnswer = null;
+
+      if (type === 'mcq' || type === 'true_false') {
+        const checked = qItem.querySelector(`input[name="q_${testId}_${qNum}"]:checked`);
+        userAnswer = checked ? checked.value : null;
+
+        const options = qItem.querySelectorAll('.test-option-label, .test-tf-label');
+        options.forEach(optLabel => {
+          const input = optLabel.querySelector('input');
+          if (!input) return;
+          optLabel.classList.remove('opt-correct', 'opt-incorrect');
+
+          if (input.value === q.correct_answer) {
+            optLabel.classList.add('opt-correct');
+          } else if (input.checked && input.value !== q.correct_answer) {
+            optLabel.classList.add('opt-incorrect');
+          }
+        });
+
+        isCorrect = userAnswer !== null && userAnswer.trim().toLowerCase() === String(q.correct_answer).trim().toLowerCase();
+      } else { // short answer
+        const input = qItem.querySelector('.test-input-field');
+        userAnswer = input ? input.value.trim() : '';
+        const normUser = userAnswer.toLowerCase();
+        const normCorrect = String(q.correct_answer || '').toLowerCase();
+        isCorrect = normUser.length > 2 && (normCorrect.includes(normUser) || normUser.includes(normCorrect.slice(0, 15)));
+      }
+
+      if (isCorrect) correctCount++;
+
+      const fb = qItem.querySelector('.test-q-feedback');
+      if (fb) {
+        fb.style.display = 'block';
+        fb.className = 'test-q-feedback ' + (isCorrect ? 'feedback-correct' : 'feedback-incorrect');
+        const revealEl = fb.querySelector('.test-q-answer-reveal');
+        if (revealEl) {
+          revealEl.innerHTML = isCorrect
+            ? `<span style="color:#00ff88;">&#10003; Correct!</span>`
+            : `<span style="color:#ef4444;">&#10007; Incorrect.</span> Correct Answer: <b>${escapeHtml(q.correct_answer || '')}</b>`;
+        }
+      }
+    });
+
+    const banner = testEl.querySelector('.test-score-banner');
+    if (banner) {
+      const pct = Math.round((correctCount / questions.length) * 100);
+      let gradeMsg = 'Review explanations below.';
+      if (pct >= 80) gradeMsg = 'Outstanding mastery!';
+      else if (pct >= 60) gradeMsg = 'Good effort! Review verified sources below.';
+
+      banner.style.display = 'block';
+      banner.innerHTML = `Score: <span style="color:${pct >= 70 ? '#00ff88' : '#f59e0b'}; font-size:16px;">${correctCount} / ${questions.length} (${pct}%)</span> &bull; ${gradeMsg}`;
+    }
+
+    const checkBtn = testEl.querySelector('.test-check-btn');
+    const retakeBtn = testEl.querySelector('.test-retake-btn');
+    if (checkBtn) checkBtn.style.display = 'none';
+    if (retakeBtn) retakeBtn.style.display = 'inline-block';
+
+    window.SFX?.playChime?.();
+  }
+
+  function resetTest(testEl) {
+    const radios = testEl.querySelectorAll('input[type="radio"]');
+    radios.forEach(r => r.checked = false);
+    const inputs = testEl.querySelectorAll('.test-input-field');
+    inputs.forEach(i => i.value = '');
+
+    const optLabels = testEl.querySelectorAll('.test-option-label, .test-tf-label');
+    optLabels.forEach(l => l.classList.remove('opt-correct', 'opt-incorrect'));
+
+    const feedbacks = testEl.querySelectorAll('.test-q-feedback');
+    feedbacks.forEach(fb => fb.style.display = 'none');
+
+    const banner = testEl.querySelector('.test-score-banner');
+    if (banner) banner.style.display = 'none';
+
+    const checkBtn = testEl.querySelector('.test-check-btn');
+    const retakeBtn = testEl.querySelector('.test-retake-btn');
+    if (checkBtn) checkBtn.style.display = 'inline-block';
+    if (retakeBtn) retakeBtn.style.display = 'none';
+  }
+
+  function printTestSheet(testEl) {
+    const rawTest = testEl.getAttribute('data-test');
+    if (!rawTest) return window.print();
+    let data;
+    try {
+      data = JSON.parse(rawTest);
+    } catch (e) {
+      return window.print();
+    }
+
+    const title = data.title || data.topic || 'Comprehension Test';
+    const bookTitle = data.book_title || '';
+    const difficulty = (data.difficulty || 'medium').toUpperCase();
+    const questions = data.questions || [];
+
+    const printWin = window.open('', '_blank');
+    if (!printWin) {
+      alert('Please allow popups to export the printable test sheet.');
+      return;
+    }
+
+    let qHtml = '';
+    let keyHtml = '';
+
+    questions.forEach((q, idx) => {
+      const qNum = idx + 1;
+      const type = q.type || 'mcq';
+      qHtml += `<div style="margin-bottom: 22px; page-break-inside: avoid;">
+        <div style="font-weight: bold; margin-bottom: 6px; font-size: 14px;">Question ${qNum} <span style="font-size: 11px; font-weight: normal; text-transform: uppercase; color: #555;">(${type.replace('_', ' ')})</span></div>
+        <div style="margin-bottom: 10px; font-size: 13.5px; line-height: 1.5;">${escapeHtml(q.question || '')}</div>`;
+
+      if (type === 'mcq' && Array.isArray(q.options)) {
+        qHtml += `<div style="margin-left: 15px;">`;
+        q.options.forEach((opt, oIdx) => {
+          const letter = String.fromCharCode(65 + oIdx);
+          qHtml += `<div style="margin-bottom: 6px; font-size: 13px;">[ &nbsp; ] <b>${letter}.</b> ${escapeHtml(opt)}</div>`;
+        });
+        qHtml += `</div>`;
+      } else if (type === 'true_false') {
+        qHtml += `<div style="margin-left: 15px; font-size: 13px;">[ &nbsp; ] <b>True</b> &nbsp;&nbsp;&nbsp;&nbsp; [ &nbsp; ] <b>False</b></div>`;
+      } else {
+        qHtml += `<div style="border-bottom: 1px dotted #888; height: 35px; margin-top: 10px;"></div>`;
+      }
+      qHtml += `</div>`;
+
+      keyHtml += `<div style="margin-bottom: 14px; page-break-inside: avoid; font-size: 12.5px;">
+        <b>Q${qNum}:</b> <span style="color: #006622; font-weight: bold;">${escapeHtml(q.correct_answer || '')}</span><br>
+        <span style="color: #444;"><em>Explanation:</em> ${escapeHtml(q.explanation || '')}</span><br>
+        ${q.citation ? `<span style="color: #666; font-size: 11.5px;"><em>Citation:</em> ${escapeHtml(q.citation)}</span>` : ''}
+      </div>`;
+    });
+
+    const docContent = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${escapeHtml(title)} - Test Sheet</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; padding: 30px; color: #111; line-height: 1.5; }
+    h1 { margin-bottom: 4px; font-size: 22px; }
+    .meta { font-size: 12px; color: #666; margin-bottom: 24px; padding-bottom: 12px; border-bottom: 2px solid #222; }
+    .page-break { page-break-before: always; margin-top: 40px; padding-top: 20px; border-top: 2px dashed #888; }
+    @media print {
+      body { padding: 15px; }
+      .page-break { page-break-before: always; }
+    }
+  </style>
+</head>
+<body>
+  <h1>${escapeHtml(title)}</h1>
+  <div class="meta">
+    ${bookTitle ? `<b>Book:</b> ${escapeHtml(bookTitle)} | ` : ''}
+    <b>Difficulty:</b> ${escapeHtml(difficulty)} | 
+    <b>Total Questions:</b> ${questions.length} | 
+    <b>Student Name:</b> ___________________________ | 
+    <b>Date:</b> ____________
+  </div>
+
+  ${qHtml}
+
+  <div class="page-break">
+    <h2 style="font-size: 18px; margin-bottom: 15px;">Answer Key & Verified Grounding Citations</h2>
+    ${keyHtml}
+  </div>
+
+  <script>
+    window.onload = function() { window.print(); };
+  <\/script>
+</body>
+</html>`;
+
+    printWin.document.open();
+    printWin.document.write(docContent);
+    printWin.document.close();
+  }
+
+  // Interactive Event Delegation for Artifacts & Study Tools
+  if (messagesContainer) {
+    messagesContainer.addEventListener('click', (e) => {
+      // 1. Copy button on artifact code / email / prompt
+      const copyBtn = e.target.closest('.artifact-copy-btn');
+      if (copyBtn) {
+        const card = copyBtn.closest('.artifact-card');
+        if (card) {
+          const codeEl = card.querySelector('.artifact-code-content');
+          if (codeEl) {
+            const textToCopy = codeEl.textContent || '';
+            navigator.clipboard.writeText(textToCopy).then(() => {
+              copyBtn.classList.add('copied');
+              const copyText = copyBtn.querySelector('.copy-text');
+              if (copyText) copyText.textContent = 'Copied!';
+              setTimeout(() => {
+                copyBtn.classList.remove('copied');
+                if (copyText) copyText.textContent = 'Copy';
+              }, 2000);
+            }).catch(err => {
+              console.error('Copy failed:', err);
+            });
+          }
+        }
+        return;
+      }
+
+      // 2. Flashcard Flip on Click
+      const fcCard = e.target.closest('.flashcard-card');
+      if (fcCard && !e.target.closest('button')) {
+        fcCard.classList.toggle('flipped');
+        window.SFX?.playBlip?.(600, 0.02);
+        return;
+      }
+
+      // 3. Flashcard Next & Prev
+      const fcNext = e.target.closest('.fc-next-btn');
+      const fcPrev = e.target.closest('.fc-prev-btn');
+      if (fcNext || fcPrev) {
+        const deckEl = (fcNext || fcPrev).closest('.flashcard-deck-artifact');
+        if (deckEl) navigateFlashcards(deckEl, fcNext ? 1 : -1);
+        return;
+      }
+
+      // 4. Flashcard Known / Review / Shuffle
+      const fcKnown = e.target.closest('.fc-known-btn');
+      if (fcKnown) {
+        const deckEl = fcKnown.closest('.flashcard-deck-artifact');
+        if (deckEl) markFlashcardMastery(deckEl, 'known');
+        return;
+      }
+      const fcReview = e.target.closest('.fc-review-btn');
+      if (fcReview) {
+        const deckEl = fcReview.closest('.flashcard-deck-artifact');
+        if (deckEl) markFlashcardMastery(deckEl, 'review');
+        return;
+      }
+      const fcShuffle = e.target.closest('.fc-shuffle-btn');
+      if (fcShuffle) {
+        const deckEl = fcShuffle.closest('.flashcard-deck-artifact');
+        if (deckEl) shuffleFlashcards(deckEl);
+        return;
+      }
+
+      // 5. Test Check Answers
+      const testCheck = e.target.closest('.test-check-btn');
+      if (testCheck) {
+        const testEl = testCheck.closest('.test-sheet-artifact');
+        if (testEl) gradeTest(testEl);
+        return;
+      }
+
+      // 6. Test Retake
+      const testRetake = e.target.closest('.test-retake-btn');
+      if (testRetake) {
+        const testEl = testRetake.closest('.test-sheet-artifact');
+        if (testEl) resetTest(testEl);
+        return;
+      }
+
+      // 7. Test Print / Export
+      const testPrint = e.target.closest('.test-print-btn');
+      if (testPrint) {
+        const testEl = testPrint.closest('.test-sheet-artifact');
+        if (testEl) printTestSheet(testEl);
+        return;
+      }
+    });
   }
 
   function escapeHtml(str) {
