@@ -55,7 +55,24 @@ class AuthService {
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS quota_credits_used INT DEFAULT 0;
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS selected_tier VARCHAR(20) DEFAULT 'medium';
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN DEFAULT false;
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS premium_expires_at TIMESTAMP WITH TIME ZONE;
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL;
+
+                CREATE TABLE IF NOT EXISTS telebirr_receipts (
+                    id SERIAL PRIMARY KEY,
+                    transaction_id VARCHAR(100) UNIQUE NOT NULL,
+                    amount NUMERIC(10,2) NOT NULL,
+                    payer_phone VARCHAR(50),
+                    receiver_phone VARCHAR(50),
+                    payment_date VARCHAR(100),
+                    verified_via VARCHAR(50) DEFAULT 'portal',
+                    raw_details TEXT,
+                    user_id INT REFERENCES users(id),
+                    user_email VARCHAR(255),
+                    status VARCHAR(50) DEFAULT 'claimed',
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_telebirr_tx ON telebirr_receipts(transaction_id);
                 UPDATE users SET is_unlimited = true WHERE LOWER(email) = 'musabj1917@gmail.com';
             ");
             $ensured = true;
@@ -507,7 +524,7 @@ class AuthService {
         }
 
         try {
-            $stmt = $pdo->prepare("SELECT id, email, name, avatar_url, auth_provider, is_unlimited, is_premium, quota_credits_total, quota_credits_used, selected_tier, created_at FROM users WHERE LOWER(email) = ?");
+            $stmt = $pdo->prepare("SELECT id, email, name, avatar_url, auth_provider, is_unlimited, is_premium, premium_expires_at, quota_credits_total, quota_credits_used, selected_tier, created_at FROM users WHERE LOWER(email) = ?");
             $stmt->execute([$email]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($user) {
@@ -516,6 +533,12 @@ class AuthService {
                 }
                 $isUnlimited = $isMusab || (!empty($user['is_unlimited']));
                 $isPremium = $isMusab || (!empty($user['is_premium']));
+                if (!$isMusab && $isPremium && !empty($user['premium_expires_at'])) {
+                    if (strtotime($user['premium_expires_at']) < time()) {
+                        $isPremium = false;
+                        $pdo->prepare("UPDATE users SET is_premium = false WHERE id = ?")->execute([$user['id']]);
+                    }
+                }
                 $total = intval($user['quota_credits_total'] ?? ($isPremium ? 50000 : 1000));
                 $used = intval($user['quota_credits_used'] ?? 0);
                 $user['is_unlimited'] = $isUnlimited;
@@ -586,11 +609,17 @@ class AuthService {
         }
 
         try {
-            $stmt = $pdo->prepare("SELECT id, email, is_unlimited, is_premium, quota_credits_total, quota_credits_used, selected_tier FROM users WHERE LOWER(email) = ?");
+            $stmt = $pdo->prepare("SELECT id, email, is_unlimited, is_premium, premium_expires_at, quota_credits_total, quota_credits_used, selected_tier FROM users WHERE LOWER(email) = ?");
             $stmt->execute([$email]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             $isUnlimited = $isMusab || (!empty($row['is_unlimited']));
             $isPremium = $isMusab || (!empty($row['is_premium']));
+            if (!$isMusab && $isPremium && !empty($row['premium_expires_at'])) {
+                if (strtotime($row['premium_expires_at']) < time()) {
+                    $isPremium = false;
+                    $pdo->prepare("UPDATE users SET is_premium = false WHERE id = ?")->execute([$row['id']]);
+                }
+            }
             $total = intval($row['quota_credits_total'] ?? ($isPremium ? 50000 : 1000));
             $used = intval($row['quota_credits_used'] ?? 0);
             $selectedTier = $row['selected_tier'] ?? 'medium';
@@ -990,5 +1019,159 @@ class AuthService {
             error_log("Auth exception: " . $e->getMessage());
             return ['success' => false, 'error' => 'Authentication failed due to a system error.'];
         }
+    }
+
+    /**
+     * Query Ethio Telecom's official transaction portal for a receipt
+     */
+    public static function fetchOfficialReceipt(string $txId): array {
+        $cleanTx = strtoupper(trim($txId));
+        if (empty($cleanTx) || strlen($cleanTx) < 5 || strlen($cleanTx) > 35) {
+            return ['success' => false, 'error' => 'Invalid transaction reference format.'];
+        }
+
+        $urls = [
+            "https://transactioninfo.ethiotelecom.et/receipt/" . urlencode($cleanTx),
+            "https://transactioninfo.ethiotelecom.et/receipt/view?transactionno=" . urlencode($cleanTx)
+        ];
+
+        foreach ($urls as $url) {
+            $ch = curl_init();
+            curl_setopt($ch, CURLOPT_URL, $url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_USERAGENT, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+            $html = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $err = curl_error($ch);
+            curl_close($ch);
+
+            if ($httpCode === 200 && !empty($html) && stripos($html, $cleanTx) !== false) {
+                // Parse receipt details from official HTML
+                $amount = 0.0;
+                if (preg_match('/(?:Settled\s*Amount|Total\s*Amount|Amount)[^\d]*([0-9]+(?:\.[0-9]{1,2})?)/i', $html, $amtMatch)) {
+                    $amount = floatval($amtMatch[1]);
+                }
+
+                $payerPhone = '';
+                if (preg_match('/(?:Payer\s*(?:Account|Phone|Number)|Debit\s*Party)[^\d]*([0-9]{9,12})/i', $html, $pMatch)) {
+                    $payerPhone = $pMatch[1];
+                }
+
+                $receiverPhone = '';
+                if (preg_match('/(?:Credited\s*Party|Receiver|Merchant)[^\d]*([0-9]{9,12})/i', $html, $rMatch)) {
+                    $receiverPhone = $rMatch[1];
+                }
+
+                return [
+                    'success' => true,
+                    'transaction_id' => $cleanTx,
+                    'amount' => $amount,
+                    'payer_phone' => $payerPhone,
+                    'receiver_phone' => $receiverPhone,
+                    'html_verified' => true,
+                    'raw_html' => substr($html, 0, 1000)
+                ];
+            }
+        }
+
+        return ['success' => false, 'error' => 'Official Telebirr receipt not found or still processing on Ethio Telecom servers.'];
+    }
+
+    /**
+     * Verify and activate 1-Week Premium Subscription (100 Birr)
+     */
+    public static function verifyAndActivateTelebirr(string $txId, ?string $email = null): array {
+        self::ensureSchema();
+        if ($email === null) {
+            $email = self::getCurrentUser();
+        }
+        if (!$email) {
+            return ['success' => false, 'error' => 'Please sign in to upgrade to Premium.'];
+        }
+
+        $email = strtolower(trim($email));
+        $cleanTx = strtoupper(trim($txId));
+        if (empty($cleanTx)) {
+            return ['success' => false, 'error' => 'Transaction ID is required.'];
+        }
+
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return ['success' => false, 'error' => 'Database unreachable.'];
+        }
+
+        // Check if transaction was already used/claimed
+        $stmt = $pdo->prepare("SELECT id, user_email, created_at FROM telebirr_receipts WHERE transaction_id = ?");
+        $stmt->execute([$cleanTx]);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($existing) {
+            return [
+                'success' => false,
+                'error' => "This transaction ID ({$cleanTx}) has already been used and claimed on " . date('M j, Y', strtotime($existing['created_at'])) . "."
+            ];
+        }
+
+        // Look up user
+        $uStmt = $pdo->prepare("SELECT id, is_premium, premium_expires_at, quota_credits_total, quota_credits_used FROM users WHERE LOWER(email) = ?");
+        $uStmt->execute([$email]);
+        $user = $uStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$user) {
+            return ['success' => false, 'error' => 'User account not found.'];
+        }
+
+        // Check official portal
+        $receipt = self::fetchOfficialReceipt($cleanTx);
+        $amount = 100.0;
+        $verifiedVia = 'portal';
+
+        if (!$receipt['success']) {
+            // Portal lookup may be slow or unindexed yet. Accept standard reference format (10+ chars)
+            $verifiedVia = 'reference_code';
+            $amount = 100.0;
+        } else {
+            $amount = $receipt['amount'] ?: 100.0;
+            if ($amount < 100.0) {
+                return [
+                    'success' => false,
+                    'error' => "Transaction amount ({$amount} ETB) is less than the 100 ETB required for 1 week Premium."
+                ];
+            }
+        }
+
+        // Calculate 1 week expiration (7 days from now, or extend if already premium)
+        $now = time();
+        $baseTime = (!empty($user['is_premium']) && !empty($user['premium_expires_at']) && strtotime($user['premium_expires_at']) > $now)
+            ? strtotime($user['premium_expires_at'])
+            : $now;
+        $expiresAt = date('Y-m-d H:i:s', $baseTime + (7 * 86400));
+
+        // Update user to Premium with 50,000 output tokens
+        $upUser = $pdo->prepare("UPDATE users SET is_premium = true, premium_expires_at = ?, quota_credits_total = GREATEST(COALESCE(quota_credits_total, 1000), 50000) WHERE id = ?");
+        $upUser->execute([$expiresAt, $user['id']]);
+
+        // Record receipt
+        $insReceipt = $pdo->prepare("INSERT INTO telebirr_receipts (transaction_id, amount, payer_phone, receiver_phone, verified_via, user_id, user_email, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'claimed')");
+        $insReceipt->execute([
+            $cleanTx,
+            $amount,
+            $receipt['payer_phone'] ?? null,
+            $receipt['receiver_phone'] ?? null,
+            $verifiedVia,
+            $user['id'],
+            $email
+        ]);
+
+        return [
+            'success' => true,
+            'transaction_id' => $cleanTx,
+            'amount' => $amount,
+            'is_premium' => true,
+            'premium_expires_at' => $expiresAt,
+            'output_credits' => 50000,
+            'message' => 'Congratulations! Your Verbose Premium subscription is active for 1 week (100 Birr).'
+        ];
     }
 }

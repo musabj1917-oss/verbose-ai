@@ -229,6 +229,19 @@ if ($action === 'set_tier') {
     echo json_encode(['success' => $saved, 'tier' => $tier]);
     exit;
 }
+if ($action === 'verify_telebirr') {
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $txId = trim($input['transaction_id'] ?? $input['tx_id'] ?? '');
+    $email = AuthService::getCurrentUser();
+    if (!$email) {
+        echo json_encode(['success' => false, 'error' => 'Please sign in to upgrade to Premium.']);
+        exit;
+    }
+    $res = AuthService::verifyAndActivateTelebirr($txId, $email);
+    echo json_encode($res);
+    exit;
+}
 if ($action === 'analyze_photo') {
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true) ?: [];

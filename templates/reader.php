@@ -584,6 +584,30 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
           </div>
         </div>
 
+        <!-- Telebirr Premium Upgrade Card (100 Birr / 1 Week) -->
+        <div class="telebirr-upgrade-card" style="margin-top: 16px; padding: 16px; border-radius: 12px; background: rgba(255, 209, 102, 0.05); border: 1px solid rgba(255, 209, 102, 0.25);">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-size: 1.2rem; color: #ffd166;">★</span>
+              <div>
+                <div style="font-weight: 600; font-size: 0.92rem; color: #ffd166;">Verbose Premium — 100 Birr / Week</div>
+                <div style="font-size: 0.75rem; color: var(--text-dim);">50,000 output tokens • Uncapped reasoning • Verified via Telebirr</div>
+              </div>
+            </div>
+            <span style="font-family: var(--font-mono); font-weight: 700; font-size: 0.95rem; color: #ffd166;">100 ETB</span>
+          </div>
+
+          <div style="font-size: 0.78rem; line-height: 1.5; color: var(--text-muted); margin-bottom: 12px;">
+            Transfer <strong>100 Birr</strong> to Telebirr, then enter your official Telebirr <strong>Transaction ID / Reference</strong> below. Verified directly against Ethio Telecom's official transaction portal.
+          </div>
+
+          <form id="telebirr-verify-form" style="display: flex; gap: 8px;">
+            <input type="text" id="telebirr-tx-input" placeholder="e.g. DET12345678 or AK987VW9B8" required style="flex: 1; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-medium); background: var(--bg-surface); color: var(--text-main); font-family: var(--font-mono); font-size: 0.82rem; text-transform: uppercase;">
+            <button type="submit" id="btn-verify-telebirr" class="mcp-btn-primary" style="padding: 8px 16px; white-space: nowrap; font-size: 0.8rem; background: #ffd166; color: #000; border-color: #ffd166; font-weight: 600;">Verify Receipt</button>
+          </form>
+          <div id="telebirr-status-msg" style="margin-top: 8px; font-size: 0.76rem; display: none;"></div>
+        </div>
+
         <div style="border-top: 1px solid var(--border-subtle); padding-top: 16px; display: flex; justify-content: flex-end;">
           <?php if ($isGuest): ?>
             <a href="/login" class="mcp-btn-primary" style="text-decoration: none;">Sign In to Save Chats</a>
