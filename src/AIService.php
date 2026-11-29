@@ -60,10 +60,10 @@ class AIService {
             [
                 'step' => 3,
                 'provider' => 'gemini',
-                'models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+                'models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'],
                 'temperature' => 0.3,
                 'max_tokens' => 6000,
-                'stream_models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash']
+                'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']
             ]
         ],
         self::TIER_MEDIUM => [
@@ -78,10 +78,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'gemini',
-                'models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+                'models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'],
                 'temperature' => 0.4,
                 'max_tokens' => 4096,
-                'stream_models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash']
+                'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']
             ],
             [
                 'step' => 3,
@@ -104,10 +104,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'gemini',
-                'models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
+                'models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'],
                 'temperature' => 0.5,
                 'max_tokens' => 4096,
-                'stream_models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash']
+                'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']
             ],
             [
                 'step' => 3,
@@ -120,9 +120,47 @@ class AIService {
         ]
     ];
 
-    public static function getWaterfallChain(string $tier): array {
+    public static function isEthiopicText(string $text): bool {
+        return (bool)preg_match('/[\x{1200}-\x{137F}]/u', $text);
+    }
+
+    public static function isDegenerateRepetition(string $text): bool {
+        if (mb_strlen($text, 'UTF-8') < 200) {
+            return false;
+        }
+        if (preg_match('/(.{20,100}?)\s*(?:\1\s*){3,}/su', $text)) {
+            return true;
+        }
+        $sample = mb_substr($text, 0, 1500, 'UTF-8');
+        $len = mb_strlen($sample, 'UTF-8');
+        for ($i = 0; $i < $len - 30; $i += 40) {
+            $chunk = mb_substr($sample, $i, 30, 'UTF-8');
+            if (mb_substr_count($text, $chunk, 'UTF-8') >= 4) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static function getWaterfallChain(string $tier, bool $isEthiopicOrWorksheet = false): array {
         $tier = self::normalizeTier($tier);
-        return self::WATERFALL_CHAINS[$tier] ?? self::WATERFALL_CHAINS[self::TIER_MEDIUM];
+        $base = self::WATERFALL_CHAINS[$tier] ?? self::WATERFALL_CHAINS[self::TIER_MEDIUM];
+        if ($isEthiopicOrWorksheet) {
+            // Re-order so Gemini is step 1 for Amharic/Ethiopic queries & worksheets
+            $geminiStep = null;
+            $otherSteps = [];
+            foreach ($base as $step) {
+                if ($step['provider'] === 'gemini') {
+                    $geminiStep = $step;
+                } else {
+                    $otherSteps[] = $step;
+                }
+            }
+            if ($geminiStep !== null) {
+                return array_merge([$geminiStep], $otherSteps);
+            }
+        }
+        return $base;
     }
 
     /**
@@ -798,84 +836,15 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             $query .= " (Document context: {$bookTitle})";
         }
 
-        // Configure models based on tier (IDs verified against OpenRouter's live model list)
+        // Configure models: Gemini Vision is first priority for extreme optical precision and Amharic/non-Latin scripts
         $attempts = [];
-        if ($tier === self::TIER_PRO) {
-            $orModels = [
-                'qwen/qwen3-vl-235b-a22b-instruct',
-                'qwen/qwen2.5-vl-72b-instruct',
-                'google/gemma-4-31b-it:free'
-            ];
-            $geminiModels = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
-        } elseif ($tier === self::TIER_MEDIUM) {
-            $orModels = [
-                'qwen/qwen3-vl-8b-instruct',
-                'google/gemma-4-31b-it:free'
-            ];
-            $geminiModels = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
-        } else {
-            $orModels = [
-                'google/gemma-4-31b-it:free',
-                'nvidia/nemotron-3.5-super-vl:free'
-            ];
-            $geminiModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
-        }
+        $geminiModels = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+        $orModels = [
+            'nvidia/nemotron-3.5-super-vl:free',
+            'particle-ai/particle-1:free'
+        ];
 
-        // 1. Try OpenRouter Vision
-        if (!empty($this->openRouterApiKey)) {
-            $url = "https://openrouter.ai/api/v1/chat/completions";
-            foreach ($orModels as $model) {
-                $payload = [
-                    'model' => $model,
-                    'messages' => [
-                        ['role' => 'system', 'content' => $systemInstruction],
-                        [
-                            'role' => 'user',
-                            'content' => [
-                                ['type' => 'text', 'text' => $query],
-                                ['type' => 'image_url', 'image_url' => ['url' => $imageDataUrl]]
-                            ]
-                        ]
-                    ],
-                    'temperature' => 0.1,
-                    'max_tokens' => 4096,
-                    'include_reasoning' => ($tier === self::TIER_PRO)
-                ];
-                $headers = [
-                    'Content-Type: application/json; charset=utf-8',
-                    'Authorization: Bearer ' . $this->openRouterApiKey,
-                    'HTTP-Referer: https://verboseai.vercel.app',
-                    'X-Title: Verbose AI Vision'
-                ];
-                $res = $this->httpPost($url, $payload, $headers);
-                if (empty($res['success']) || !isset($res['data']['choices'][0]['message'])) {
-                    $attempts[] = 'OpenRouter ' . $model . ': ' . self::briefVisionError($res);
-                }
-                if ($res['success'] && isset($res['data']['choices'][0]['message'])) {
-                    $msg = $res['data']['choices'][0]['message'];
-                    $content = trim($msg['content'] ?? '');
-                    $reasoning = trim($msg['reasoning'] ?? '');
-
-                    if (!empty($reasoning)) {
-                        $content = "<think>\n" . $reasoning . "\n</think>\n\n" . $content;
-                    }
-
-                    if (!empty($content)) {
-                        return [
-                            'success' => true,
-                            'transcription' => $content,
-                            'answer' => $content,
-                            'tier' => $tier,
-                            'provider' => self::getCustomModelName($model, $tier, 'vision'),
-                            'model' => $model,
-                            'resolution' => $resolutionNote
-                        ];
-                    }
-                }
-            }
-        }
-
-        // 2. Try Gemini Vision
+        // 1. Try Gemini Vision First (Highest optical accuracy, fastest, native multimodal OCR)
         if (!empty($this->geminiApiKey)) {
             $mime = 'image/jpeg';
             $base64 = $imageDataUrl;
@@ -916,6 +885,60 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             }
         }
 
+        // 2. Fallback to OpenRouter Vision (free vision models with safe token limit)
+        if (!empty($this->openRouterApiKey)) {
+            $url = "https://openrouter.ai/api/v1/chat/completions";
+            foreach ($orModels as $model) {
+                $payload = [
+                    'model' => $model,
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemInstruction],
+                        [
+                            'role' => 'user',
+                            'content' => [
+                                ['type' => 'text', 'text' => $query],
+                                ['type' => 'image_url', 'image_url' => ['url' => $imageDataUrl]]
+                            ]
+                        ]
+                    ],
+                    'temperature' => 0.1,
+                    'max_tokens' => 2000,
+                    'include_reasoning' => false
+                ];
+                $headers = [
+                    'Content-Type: application/json; charset=utf-8',
+                    'Authorization: Bearer ' . $this->openRouterApiKey,
+                    'HTTP-Referer: https://verboseai.vercel.app',
+                    'X-Title: Verbose AI Vision'
+                ];
+                $res = $this->httpPost($url, $payload, $headers);
+                if (empty($res['success']) || !isset($res['data']['choices'][0]['message'])) {
+                    $attempts[] = 'OpenRouter ' . $model . ': ' . self::briefVisionError($res);
+                }
+                if ($res['success'] && isset($res['data']['choices'][0]['message'])) {
+                    $msg = $res['data']['choices'][0]['message'];
+                    $content = trim($msg['content'] ?? '');
+                    $reasoning = trim($msg['reasoning'] ?? '');
+
+                    if (!empty($reasoning)) {
+                        $content = "<think>\n" . $reasoning . "\n</think>\n\n" . $content;
+                    }
+
+                    if (!empty($content)) {
+                        return [
+                            'success' => true,
+                            'transcription' => $content,
+                            'answer' => $content,
+                            'tier' => $tier,
+                            'provider' => self::getCustomModelName($model, $tier, 'vision'),
+                            'model' => $model,
+                            'resolution' => $resolutionNote
+                        ];
+                    }
+                }
+            }
+        }
+
         error_log('[vision] all models failed: ' . implode(' | ', $attempts));
         return [
             'success' => false,
@@ -923,7 +946,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             'answer' => '',
             'tier' => $tier,
             'provider' => self::getCustomModelName('', $tier, 'vision'),
-            'error' => 'Photo analysis failed: ' . (empty($attempts) ? 'no vision API key is configured' : implode(' | ', array_slice($attempts, 0, 5)))
+            'error' => 'Photo inspection could not be completed at this moment. Please verify the document is clearly illuminated and try again.'
         ];
     }
 
@@ -979,7 +1002,8 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         $attempts = $initialAttempts;
 
         // Execute unified waterfall cascade from shared WATERFALL_CHAINS config
-        $chain = self::getWaterfallChain($tier);
+        $isEthiopic = self::isEthiopicText($query . ' ' . ($scannedTranscription ?? ''));
+        $chain = self::getWaterfallChain($tier, $isEthiopic);
         foreach ($chain as $step) {
             $provider = $step['provider'];
             $models = $step['models'] ?? [];
@@ -1063,7 +1087,8 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         $attempts = [];
 
         // Execute streaming waterfall cascade for selected tier
-        $chain = self::getWaterfallChain($tier);
+        $isEthiopic = self::isEthiopicText($query . ' ' . ($scannedTranscription ?? ''));
+        $chain = self::getWaterfallChain($tier, $isEthiopic);
         foreach ($chain as $step) {
             $provider = $step['provider'];
             $streamModels = $step['stream_models'] ?? $step['models'] ?? [];
@@ -1333,9 +1358,9 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if (!empty($scannedTranscription)) {
             $cleanTranscription = trim(preg_replace('/<think>.*?<\/think>\s*/s', '', $scannedTranscription));
             if (!empty($cleanTranscription)) {
-                // Cap optical transcription to ~3000 chars to avoid TPM/request limits on Groq while preserving the questions
-                if (mb_strlen($cleanTranscription, 'UTF-8') > 3000) {
-                    $cleanTranscription = mb_substr($cleanTranscription, 0, 3000, 'UTF-8') . "\n[... truncated for context limits ...]";
+                // Cap optical transcription to ~6000 chars to avoid TPM/request limits while preserving multi-question worksheets
+                if (mb_strlen($cleanTranscription, 'UTF-8') > 6000) {
+                    $cleanTranscription = mb_substr($cleanTranscription, 0, 6000, 'UTF-8') . "\n[... truncated for context limits ...]";
                 }
                 $scannedSection = "\n=== OPTICAL TRANSCRIPTION FROM SCANNED DOCUMENT / PHOTO ===\n" .
                     "The user provided a photo/document which was optically transcribed verbatim below:\n\"\"\"\n" .
@@ -1682,6 +1707,19 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 }
 
                 if (!empty($content)) {
+                    if (self::isDegenerateRepetition($content)) {
+                        $attempts[] = [
+                            'provider' => 'groq',
+                            'model' => $model,
+                            'http_code' => 200,
+                            'finish_reason' => 'repetition_loop',
+                            'tokens_in' => $tokensIn,
+                            'tokens_out' => $tokensOut,
+                            'error' => 'Degenerate repetition loop detected in model output'
+                        ];
+                        error_log("Verbose AI attempt failure: [groq/{$model}] Degenerate repetition loop detected");
+                        continue;
+                    }
                     $attempts[] = [
                         'provider' => 'groq',
                         'model' => $model,
@@ -1892,6 +1930,19 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             }
 
             if (!empty($accumulated)) {
+                if (self::isDegenerateRepetition($accumulated)) {
+                    $attempts[] = [
+                        'provider' => 'groq',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => 'repetition_loop',
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => 'Degenerate repetition loop detected in stream output'
+                    ];
+                    error_log("Verbose AI attempt failure: [groq_stream/{$model}] Degenerate repetition loop detected");
+                    continue;
+                }
                 $attempts[] = [
                     'provider' => 'groq',
                     'model' => $model,
@@ -2093,6 +2144,19 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 }
 
                 if (!empty($content)) {
+                    if (self::isDegenerateRepetition($content)) {
+                        $attempts[] = [
+                            'provider' => 'openrouter',
+                            'model' => $model,
+                            'http_code' => 200,
+                            'finish_reason' => 'repetition_loop',
+                            'tokens_in' => $tokensIn,
+                            'tokens_out' => $tokensOut,
+                            'error' => 'Degenerate repetition loop detected in model output'
+                        ];
+                        error_log("Verbose AI attempt failure: [openrouter/{$model}] Degenerate repetition loop detected");
+                        continue;
+                    }
                     $attempts[] = [
                         'provider' => 'openrouter',
                         'model' => $model,
@@ -2298,6 +2362,19 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             }
 
             if (!empty($accumulated)) {
+                if (self::isDegenerateRepetition($accumulated)) {
+                    $attempts[] = [
+                        'provider' => 'openrouter',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => 'repetition_loop',
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => 'Degenerate repetition loop detected in stream output'
+                    ];
+                    error_log("Verbose AI attempt failure: [openrouter_stream/{$model}] Degenerate repetition loop detected");
+                    continue;
+                }
                 $attempts[] = [
                     'provider' => 'openrouter',
                     'model' => $model,
@@ -2333,7 +2410,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'attempts' => $attempts];
     }
 
-    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
+    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $contents = [];
         if (!empty($history) && is_array($history)) {
             $recent = array_slice($history, -10);
@@ -2989,7 +3066,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
 
         // 3. Gemini models
         if (!empty($this->geminiApiKey)) {
-            $geminiModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+            $geminiModels = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
             foreach ($geminiModels as $model) {
                 $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($this->geminiApiKey);
                 $payload = [

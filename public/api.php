@@ -654,7 +654,9 @@ if ($action === 'query' || $action === 'scan_image') {
         $visionProvider = $visionResult['provider'] ?? AIService::getCustomModelName('', $tier, 'vision');
 
         if ($scannedTranscription === '') {
-            $visionFailMsg = "I couldn't read the photo. " . ($visionResult['error'] ?? 'Photo analysis models are currently unavailable.') . ' Please try again or send a clearer photo.';
+            $visionFailMsg = !empty($visionResult['error'])
+                ? $visionResult['error']
+                : "I couldn't read the photo clearly. Please verify the document is clearly illuminated and try again.";
             error_log('[chat] vision failed: ' . ($visionResult['error'] ?? 'unknown'));
             if ($stream) {
                 header('Content-Type: text/event-stream; charset=utf-8');

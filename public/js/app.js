@@ -866,8 +866,8 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.onload = function(evt) {
       const img = new Image();
       img.onload = function() {
-        // Enforce 720p maximum dimension for standard users; full resolution (up to 2048) for unlimited users
-        const maxDim = state.isUnlimited ? 2048 : 720;
+        // Enforce 1600p maximum dimension for standard users; full resolution (up to 2048) for unlimited users
+        const maxDim = state.isUnlimited ? 2048 : 1600;
         let width = img.width;
         let height = img.height;
         if (width > maxDim || height > maxDim) {
@@ -893,7 +893,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const resBadge = document.getElementById('attached-image-res-badge');
         if (resBadge) {
-          resBadge.textContent = state.isUnlimited ? 'Full-Res' : '720p Max';
+          resBadge.textContent = state.isUnlimited ? 'Full-Res' : '1600p HD';
         }
         if (attachedImagePill) attachedImagePill.style.display = 'inline-flex';
         window.SFX?.playBlip(880, 0.05);
