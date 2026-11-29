@@ -54,6 +54,7 @@ class AuthService {
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS quota_credits_total INT DEFAULT 1000;
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS quota_credits_used INT DEFAULT 0;
                 ALTER TABLE users ADD COLUMN IF NOT EXISTS selected_tier VARCHAR(20) DEFAULT 'medium';
+                ALTER TABLE users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN DEFAULT false;
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL;
                 UPDATE users SET is_unlimited = true WHERE LOWER(email) = 'musabj1917@gmail.com';
             ");
@@ -497,6 +498,7 @@ class AuthService {
                 'avatar_url' => null,
                 'auth_provider' => 'local',
                 'is_unlimited' => $isMusab,
+                'is_premium' => $isMusab,
                 'quota_credits_total' => $isMusab ? 999999 : 1000,
                 'quota_credits_used' => 0,
                 'credits_remaining' => $isMusab ? 999999 : 1000,
@@ -505,7 +507,7 @@ class AuthService {
         }
 
         try {
-            $stmt = $pdo->prepare("SELECT id, email, name, avatar_url, auth_provider, is_unlimited, quota_credits_total, quota_credits_used, selected_tier, created_at FROM users WHERE LOWER(email) = ?");
+            $stmt = $pdo->prepare("SELECT id, email, name, avatar_url, auth_provider, is_unlimited, is_premium, quota_credits_total, quota_credits_used, selected_tier, created_at FROM users WHERE LOWER(email) = ?");
             $stmt->execute([$email]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($user) {
@@ -513,9 +515,11 @@ class AuthService {
                     $user['name'] = explode('@', $email)[0];
                 }
                 $isUnlimited = $isMusab || (!empty($user['is_unlimited']));
-                $total = intval($user['quota_credits_total'] ?? 1000);
+                $isPremium = $isMusab || (!empty($user['is_premium']));
+                $total = intval($user['quota_credits_total'] ?? ($isPremium ? 50000 : 1000));
                 $used = intval($user['quota_credits_used'] ?? 0);
                 $user['is_unlimited'] = $isUnlimited;
+                $user['is_premium'] = $isPremium;
                 $user['quota_credits_total'] = $isUnlimited ? 999999 : $total;
                 $user['quota_credits_used'] = $isUnlimited ? 0 : $used;
                 $user['credits_remaining'] = $isUnlimited ? 999999 : max(0, $total - $used);
@@ -532,6 +536,7 @@ class AuthService {
             'avatar_url' => null,
             'auth_provider' => 'local',
             'is_unlimited' => $isMusab,
+            'is_premium' => $isMusab,
             'quota_credits_total' => $isMusab ? 999999 : 1000,
             'quota_credits_used' => 0,
             'credits_remaining' => $isMusab ? 999999 : 1000,
@@ -553,6 +558,7 @@ class AuthService {
                 'authenticated' => false,
                 'email' => null,
                 'is_unlimited' => false,
+                'is_premium' => false,
                 'credits_total' => 1000,
                 'credits_used' => 0,
                 'credits_remaining' => 1000,
@@ -570,6 +576,7 @@ class AuthService {
                 'authenticated' => true,
                 'email' => $email,
                 'is_unlimited' => $isMusab,
+                'is_premium' => $isMusab,
                 'credits_total' => $isMusab ? 999999 : 1000,
                 'credits_used' => 0,
                 'credits_remaining' => $isMusab ? 999999 : 1000,
@@ -579,11 +586,12 @@ class AuthService {
         }
 
         try {
-            $stmt = $pdo->prepare("SELECT id, email, is_unlimited, quota_credits_total, quota_credits_used, selected_tier FROM users WHERE LOWER(email) = ?");
+            $stmt = $pdo->prepare("SELECT id, email, is_unlimited, is_premium, quota_credits_total, quota_credits_used, selected_tier FROM users WHERE LOWER(email) = ?");
             $stmt->execute([$email]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             $isUnlimited = $isMusab || (!empty($row['is_unlimited']));
-            $total = intval($row['quota_credits_total'] ?? 1000);
+            $isPremium = $isMusab || (!empty($row['is_premium']));
+            $total = intval($row['quota_credits_total'] ?? ($isPremium ? 50000 : 1000));
             $used = intval($row['quota_credits_used'] ?? 0);
             $selectedTier = $row['selected_tier'] ?? 'medium';
             if (!in_array($selectedTier, ['pro', 'medium', 'light'])) {
@@ -594,6 +602,7 @@ class AuthService {
                 'authenticated' => true,
                 'email' => $email,
                 'is_unlimited' => $isUnlimited,
+                'is_premium' => $isPremium,
                 'credits_total' => $isUnlimited ? 999999 : $total,
                 'credits_used' => $isUnlimited ? 0 : $used,
                 'credits_remaining' => $isUnlimited ? 999999 : max(0, $total - $used),
@@ -605,6 +614,7 @@ class AuthService {
                 'authenticated' => true,
                 'email' => $email,
                 'is_unlimited' => $isMusab,
+                'is_premium' => $isMusab,
                 'credits_total' => $isMusab ? 999999 : 1000,
                 'credits_used' => 0,
                 'credits_remaining' => $isMusab ? 999999 : 1000,
@@ -617,25 +627,24 @@ class AuthService {
     /**
      * Deduct usage credits for an AI turn across a specific tier cluster
      */
-    public static function deductCredits(?string $email, string $tier): array {
+    /**
+     * Check if user is eligible to start a turn (pre-flight check).
+     * Does NOT deduct credits upfront since usage is strictly output-metered!
+     */
+    public static function checkTurnAllowed(?string $email, string $tier): array {
         self::ensureSchema();
         if ($email === null) {
             $email = self::getCurrentUser();
         }
-        $tierCosts = ['pro' => 25, 'medium' => 5, 'light' => 1];
         $tier = strtolower(trim($tier));
-        if (!isset($tierCosts[$tier])) {
-            $tier = 'medium';
-        }
-        $cost = $tierCosts[$tier];
 
         if (!$email) {
             return [
                 'allowed' => true,
                 'is_unlimited' => false,
-                'cost' => $cost,
+                'is_premium' => false,
                 'tier' => $tier,
-                'credits_remaining' => 999
+                'credits_remaining' => 1000
             ];
         }
 
@@ -647,61 +656,152 @@ class AuthService {
             return [
                 'allowed' => true,
                 'is_unlimited' => $isMusab,
-                'cost' => $cost,
+                'is_premium' => $isMusab,
                 'tier' => $tier,
                 'credits_remaining' => 999999
             ];
         }
 
         try {
-            $stmt = $pdo->prepare("SELECT id, is_unlimited, quota_credits_total, quota_credits_used FROM users WHERE LOWER(email) = ?");
+            $stmt = $pdo->prepare("SELECT id, is_unlimited, is_premium, quota_credits_total, quota_credits_used FROM users WHERE LOWER(email) = ?");
             $stmt->execute([$email]);
             $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
             $isUnlimited = $isMusab || (!empty($user['is_unlimited']));
+            $isPremium = $isMusab || (!empty($user['is_premium']));
+
             if ($isUnlimited) {
                 return [
                     'allowed' => true,
                     'is_unlimited' => true,
-                    'cost' => 0,
+                    'is_premium' => true,
                     'tier' => $tier,
                     'credits_remaining' => 999999,
                     'message' => '∞ Unlimited Developer Access'
                 ];
             }
 
-            $total = intval($user['quota_credits_total'] ?? 1000);
+            $total = intval($user['quota_credits_total'] ?? ($isPremium ? 50000 : 1000));
             $used = intval($user['quota_credits_used'] ?? 0);
             $remaining = max(0, $total - $used);
 
-            if ($remaining < $cost) {
+            if ($remaining <= 0) {
                 return [
                     'allowed' => false,
                     'is_unlimited' => false,
-                    'cost' => $cost,
+                    'is_premium' => $isPremium,
                     'tier' => $tier,
-                    'credits_remaining' => $remaining,
-                    'error' => "Usage limit reached for Verbose " . ucfirst($tier) . " cluster (costs {$cost} credits; {$remaining} remaining). Switch to Verbose Light or await daily refresh."
+                    'credits_remaining' => 0,
+                    'error' => "Output limit reached ({$total} output credits depleted). Upgrade to Verbose Premium or contact support for higher limits."
                 ];
             }
 
+            return [
+                'allowed' => true,
+                'is_unlimited' => false,
+                'is_premium' => $isPremium,
+                'tier' => $tier,
+                'credits_remaining' => $remaining
+            ];
+        } catch (Exception $e) {
+            return [
+                'allowed' => true,
+                'is_unlimited' => $isMusab,
+                'is_premium' => $isMusab,
+                'tier' => $tier,
+                'credits_remaining' => 999
+            ];
+        }
+    }
+
+    /**
+     * Backward-compatible alias for pre-flight check
+     */
+    public static function deductCredits(?string $email, string $tier): array {
+        return self::checkTurnAllowed($email, $tier);
+    }
+
+    /**
+     * Deduct usage credits strictly based on actual generated output (output tokens / answer length)
+     */
+    public static function deductOutputCredits(?string $email, int $tokensOut, string $answer = '', string $tier = 'medium'): array {
+        self::ensureSchema();
+        if ($email === null) {
+            $email = self::getCurrentUser();
+        }
+
+        // Calculate credit cost strictly based on output
+        // If tokens_out provided, use it; otherwise compute from character length (~4 chars/token)
+        $outputTokens = $tokensOut > 0 ? $tokensOut : (int)ceil(mb_strlen($answer, 'UTF-8') / 4);
+        $cost = max(1, $outputTokens);
+
+        if (!$email) {
+            return [
+                'allowed' => true,
+                'is_unlimited' => false,
+                'is_premium' => false,
+                'cost' => $cost,
+                'tokens_out' => $outputTokens,
+                'credits_remaining' => max(0, 1000 - $cost)
+            ];
+        }
+
+        $email = strtolower(trim($email));
+        $isMusab = ($email === 'musabj1917@gmail.com');
+
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return [
+                'allowed' => true,
+                'is_unlimited' => $isMusab,
+                'is_premium' => $isMusab,
+                'cost' => $cost,
+                'tokens_out' => $outputTokens,
+                'credits_remaining' => 999999
+            ];
+        }
+
+        try {
+            $stmt = $pdo->prepare("SELECT id, is_unlimited, is_premium, quota_credits_total, quota_credits_used FROM users WHERE LOWER(email) = ?");
+            $stmt->execute([$email]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            $isUnlimited = $isMusab || (!empty($user['is_unlimited']));
+            $isPremium = $isMusab || (!empty($user['is_premium']));
+
+            if ($isUnlimited) {
+                return [
+                    'allowed' => true,
+                    'is_unlimited' => true,
+                    'is_premium' => true,
+                    'cost' => 0,
+                    'tokens_out' => $outputTokens,
+                    'credits_remaining' => 999999
+                ];
+            }
+
+            $total = intval($user['quota_credits_total'] ?? ($isPremium ? 50000 : 1000));
+            $used = intval($user['quota_credits_used'] ?? 0);
             $newUsed = $used + $cost;
+
             $upStmt = $pdo->prepare("UPDATE users SET quota_credits_used = ? WHERE id = ?");
             $upStmt->execute([$newUsed, $user['id']]);
 
             return [
                 'allowed' => true,
                 'is_unlimited' => false,
+                'is_premium' => $isPremium,
                 'cost' => $cost,
-                'tier' => $tier,
+                'tokens_out' => $outputTokens,
                 'credits_remaining' => max(0, $total - $newUsed)
             ];
         } catch (Exception $e) {
             return [
                 'allowed' => true,
                 'is_unlimited' => $isMusab,
+                'is_premium' => $isMusab,
                 'cost' => $cost,
-                'tier' => $tier,
+                'tokens_out' => $outputTokens,
                 'credits_remaining' => 999
             ];
         }

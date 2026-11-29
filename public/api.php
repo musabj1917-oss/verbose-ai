@@ -254,22 +254,26 @@ if ($action === 'analyze_photo') {
     $bookTitle = $activeBook ? $activeBook['title'] : null;
     $citations = $activeBook ? $bookService->getGroundedChunks($bookId, $query) : [];
 
-    // Deduct tier usage credits
-    $quotaDeduction = AuthService::deductCredits($userEmail, $tier);
-    if (!$quotaDeduction['allowed']) {
+    // Pre-flight check before running scan
+    $turnCheck = AuthService::checkTurnAllowed($userEmail, $tier);
+    if (!$turnCheck['allowed']) {
         echo json_encode([
             'success' => false,
             'quota_exceeded' => true,
-            'error' => $quotaDeduction['error'],
-            'credits_remaining' => $quotaDeduction['credits_remaining'] ?? 0,
+            'error' => $turnCheck['error'],
+            'credits_remaining' => $turnCheck['credits_remaining'] ?? 0,
             'tier' => $tier
         ]);
         exit;
     }
 
     $result = $aiService->analyzePhoto($image, $query, $tier, $isUnlimited, $bookTitle, $citations);
+    $outputTokens = $result['tokens_out'] ?? (int)ceil(mb_strlen($result['answer'] ?? $result['transcription'] ?? '', 'UTF-8') / 4);
+    $quotaDeduction = AuthService::deductOutputCredits($userEmail, $outputTokens, $result['answer'] ?? '', $tier);
+
     $result['quota'] = [
         'is_unlimited' => $quotaDeduction['is_unlimited'] ?? false,
+        'is_premium' => $quotaDeduction['is_premium'] ?? false,
         'cost' => $quotaDeduction['cost'] ?? 0,
         'credits_remaining' => $quotaDeduction['credits_remaining'] ?? 0,
         'tier' => $tier
@@ -615,14 +619,14 @@ if ($action === 'query' || $action === 'scan_image') {
     $userEmail = $currentUser['email'] ?? AuthService::getCurrentUser();
     $isUnlimited = !empty($currentUser['is_unlimited']);
 
-    // Deduct cluster turn usage limits
-    $quotaDeduction = AuthService::deductCredits($userEmail, $tier);
-    if (!$quotaDeduction['allowed']) {
+    // Pre-flight check (usage limit is based strictly on actual output generated)
+    $turnCheck = AuthService::checkTurnAllowed($userEmail, $tier);
+    if (!$turnCheck['allowed']) {
         echo json_encode([
             'success' => false,
             'quota_exceeded' => true,
-            'error' => $quotaDeduction['error'],
-            'credits_remaining' => $quotaDeduction['credits_remaining'] ?? 0,
+            'error' => $turnCheck['error'],
+            'credits_remaining' => $turnCheck['credits_remaining'] ?? 0,
             'tier' => $tier
         ]);
         exit;
@@ -713,9 +717,13 @@ if ($action === 'query' || $action === 'scan_image') {
             $finalProvider .= ' • ' . $visionProvider;
         }
 
+        $answerText = $result['answer'] ?? '';
+        $outputTokens = $result['tokens_out'] ?? (int)ceil(mb_strlen($answerText, 'UTF-8') / 4);
+        $quotaDeduction = AuthService::deductOutputCredits($userEmail, $outputTokens, $answerText, $tier);
+
         echo "data: " . json_encode([
             'done' => true,
-            'answer' => $result['answer'] ?? '',
+            'answer' => $answerText,
             'provider' => $finalProvider,
             'vision_provider' => $visionProvider,
             'citations' => $citations,
@@ -724,11 +732,14 @@ if ($action === 'query' || $action === 'scan_image') {
             'tier' => $tier,
             'quota' => [
                 'is_unlimited' => $quotaDeduction['is_unlimited'] ?? false,
+                'is_premium' => $quotaDeduction['is_premium'] ?? false,
                 'cost' => $quotaDeduction['cost'] ?? 0,
                 'credits_remaining' => $quotaDeduction['credits_remaining'] ?? 0,
                 'tier' => $tier
             ]
-        ]) . "\n\n";
+        ]) . "
+
+";
         @ob_flush();
         flush();
         exit;
@@ -743,9 +754,13 @@ if ($action === 'query' || $action === 'scan_image') {
         $finalProvider .= ' • ' . $visionProvider;
     }
 
+    $answerText = $result['answer'] ?? '';
+    $outputTokens = $result['tokens_out'] ?? (int)ceil(mb_strlen($answerText, 'UTF-8') / 4);
+    $quotaDeduction = AuthService::deductOutputCredits($userEmail, $outputTokens, $answerText, $tier);
+
     echo json_encode([
         'success' => $result['success'] ?? true,
-        'answer' => $result['answer'] ?? '',
+        'answer' => $answerText,
         'provider' => $finalProvider,
         'vision_provider' => $visionProvider,
         'citations' => $citations,
@@ -754,6 +769,7 @@ if ($action === 'query' || $action === 'scan_image') {
         'tier' => $tier,
         'quota' => [
             'is_unlimited' => $quotaDeduction['is_unlimited'] ?? false,
+            'is_premium' => $quotaDeduction['is_premium'] ?? false,
             'cost' => $quotaDeduction['cost'] ?? 0,
             'credits_remaining' => $quotaDeduction['credits_remaining'] ?? 0,
             'tier' => $tier

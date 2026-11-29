@@ -52,6 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // State
   const isUnlimitedBody = document.body.dataset.isUnlimited === '1';
+  const isPremiumBody = document.body.dataset.isPremium === '1' || isUnlimitedBody;
   const selectedTierBody = document.body.dataset.selectedTier || 'medium';
 
   const state = {
@@ -63,11 +64,13 @@ document.addEventListener('DOMContentLoaded', () => {
     scannedImage: null,
     selectedTier: selectedTierBody,
     isUnlimited: isUnlimitedBody,
+    isPremium: isPremiumBody,
     quota: {
       is_unlimited: isUnlimitedBody,
-      credits_total: isUnlimitedBody ? 999999 : 1000,
+      is_premium: isPremiumBody,
+      credits_total: isUnlimitedBody ? 999999 : (isPremiumBody ? 50000 : 1000),
       credits_used: 0,
-      credits_remaining: isUnlimitedBody ? 999999 : 1000
+      credits_remaining: isUnlimitedBody ? 999999 : (isPremiumBody ? 50000 : 1000)
     }
   };
 
@@ -823,9 +826,22 @@ document.addEventListener('DOMContentLoaded', () => {
             badge.className = 'badge-unlimited';
             badge.title = 'Developer Unlimited Account (Zero Usage Depletion)';
             badge.innerHTML = '<span class="pulse-dot"></span><span>&infin; Unlimited</span>';
+          } else if (data.is_premium) {
+            badge.className = 'badge-premium';
+            badge.title = 'Verbose Premium Plan (Output-Metered Token Limit)';
+            const total = data.credits_total || 50000;
+            const remaining = data.credits_remaining !== undefined ? data.credits_remaining : (total - (data.credits_used || 0));
+            const pct = Math.round((remaining / Math.max(1, total)) * 100);
+            badge.innerHTML = `
+              <span class="star-icon">★</span>
+              <div class="quota-bar-fill">
+                <div id="quota-bar-inner" class="quota-bar-inner" style="width: ${pct}%; background: #ffd166;"></div>
+              </div>
+              <span id="quota-credits-text">${remaining} / ${total}</span>
+            `;
           } else {
             badge.className = 'quota-pill';
-            badge.title = 'Remaining AI Turn Credits';
+            badge.title = 'Remaining Output Tokens (Output-Metered)';
             const total = data.credits_total || 1000;
             const remaining = data.credits_remaining !== undefined ? data.credits_remaining : (total - (data.credits_used || 0));
             const pct = Math.round((remaining / Math.max(1, total)) * 100);
@@ -1315,7 +1331,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
             <div>${escapeHtml(data.error || 'Your usage limit for this model cluster has been depleted.')}</div>
             <div style="margin-top: 8px; font-size: 0.74rem; color: #ccc;">
-              Tip: Switch to <strong>Verbose Light</strong> (1 pt) in the top bar to continue reading with minimal credit consumption.
+              Tip: Limits are calculated strictly on actual output tokens generated. Upgrade to <strong>Verbose Premium</strong> for 50,000 output tokens.
             </div>
           </div>
         `;

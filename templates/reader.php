@@ -9,8 +9,9 @@ $userEmail = $userProfile['email'] ?? (is_array($auth) ? ($auth['email'] ?? '') 
 $userName = !empty($userProfile['name']) ? $userProfile['name'] : (!empty($userEmail) ? explode('@', $userEmail)[0] : 'Guest');
 $avatarUrl = $userProfile['avatar_url'] ?? null;
 $isUnlimited = !empty($userProfile['is_unlimited']);
+$isPremium = !empty($userProfile['is_premium']) || $isUnlimited;
 $selectedTier = $userProfile['selected_tier'] ?? 'medium';
-$creditsTotal = intval($userProfile['quota_credits_total'] ?? 1000);
+$creditsTotal = intval($userProfile['quota_credits_total'] ?? ($isPremium ? 50000 : 1000));
 $creditsUsed = intval($userProfile['quota_credits_used'] ?? 0);
 $creditsRemaining = $isUnlimited ? 999999 : max(0, $creditsTotal - $creditsUsed);
 $currentUser = htmlspecialchars($userEmail ?: 'Guest');
@@ -30,7 +31,7 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/mascot.css">
 </head>
-<body data-is-unlimited="<?= $isUnlimited ? '1' : '0' ?>" data-selected-tier="<?= htmlspecialchars($selectedTier) ?>">
+<body data-is-unlimited="<?= $isUnlimited ? '1' : '0' ?>" data-is-premium="<?= $isPremium ? '1' : '0' ?>" data-selected-tier="<?= htmlspecialchars($selectedTier) ?>">
 
   <!-- Collapsible Sidebar -->
   <aside id="app-sidebar" class="sidebar">
@@ -122,14 +123,22 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
           </button>
         </div>
 
-        <!-- Account Quota / Unlimited Badge (Strictly NO refill button) -->
+        <!-- Account Quota / Unlimited / Premium Badge -->
         <?php if ($isUnlimited): ?>
           <div class="badge-unlimited" id="user-quota-badge" title="Developer Unlimited Account (Zero Usage Depletion)">
             <span class="pulse-dot"></span>
             <span>&infin; Unlimited</span>
           </div>
+        <?php elseif ($isPremium): ?>
+          <div class="badge-premium" id="user-quota-badge" title="Verbose Premium (50k Output Token Limit)">
+            <span class="star-icon">★</span>
+            <div class="quota-bar-fill">
+              <div id="quota-bar-inner" class="quota-bar-inner" style="width: <?= round(($creditsRemaining / max(1, $creditsTotal)) * 100) ?>%; background: #ffd166;"></div>
+            </div>
+            <span id="quota-credits-text"><?= $creditsRemaining ?> / <?= $creditsTotal ?></span>
+          </div>
         <?php else: ?>
-          <div class="quota-pill" id="user-quota-badge" title="Remaining AI Turn Credits">
+          <div class="quota-pill" id="user-quota-badge" title="Remaining Output Tokens (Output Metered)">
             <div class="quota-bar-fill">
               <div id="quota-bar-inner" class="quota-bar-inner" style="width: <?= round(($creditsRemaining / max(1, $creditsTotal)) * 100) ?>%;"></div>
             </div>
@@ -564,8 +573,12 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
           <div style="display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap;">
             <?php if ($isUnlimited): ?>
               <span class="account-badge unlim">&infin; Unlimited Developer Plan</span>
+            <?php elseif ($isPremium): ?>
+              <span class="account-badge prem">★ Verbose Premium Plan</span>
+              <span class="account-badge quota"><?= $creditsRemaining ?> / <?= $creditsTotal ?> Output Tokens</span>
             <?php else: ?>
-              <span class="account-badge quota"><?= $creditsRemaining ?> / <?= $creditsTotal ?> Turn Credits</span>
+              <span class="account-badge starter">Standard Plan</span>
+              <span class="account-badge quota"><?= $creditsRemaining ?> / <?= $creditsTotal ?> Output Tokens</span>
             <?php endif; ?>
             <span class="account-badge tier">Active Model: <?= ucfirst($selectedTier) ?> Cluster</span>
           </div>

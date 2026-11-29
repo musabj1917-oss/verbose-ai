@@ -1475,6 +1475,29 @@ input:checked + .toggle-slider:before {
 }
 
 /* Unlimited Account Badge */
+/* Premium Account Badge */
+.badge-premium {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 16px;
+  background: rgba(255, 209, 102, 0.12);
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  color: #ffd166;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  box-shadow: 0 0 12px rgba(255, 209, 102, 0.2);
+}
+
+.badge-premium .star-icon {
+  font-size: 0.75rem;
+  color: #ffd166;
+  text-shadow: 0 0 6px rgba(255, 209, 102, 0.6);
+}
+
 .badge-unlimited {
   display: inline-flex;
   align-items: center;
@@ -2199,6 +2222,19 @@ input:checked + .toggle-slider:before {
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-main);
+}
+
+.account-badge.prem {
+  background: rgba(255, 209, 102, 0.15);
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  color: #ffd166;
+  font-weight: 600;
+}
+
+.account-badge.starter {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--text-muted);
 }
 
 .account-badge.unlim {

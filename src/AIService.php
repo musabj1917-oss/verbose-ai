@@ -1088,6 +1088,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             $response['tier'] = $tier;
             $response['answer'] = $this->postProcessAndValidateAttribution($response['answer'] ?? '', $citations);
             $response['tool_calls'] = $response['tool_calls'] ?? [];
+            $response['tokens_out'] = $response['tokens_out'] ?? 0;
             return $response;
         };
 
@@ -1201,6 +1202,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
                     $response['tier'] = $tier;
                     $response['attempts'] = $attempts;
+                    $response['tokens_out'] = $response['tokens_out'] ?? 0;
                     return $response;
                 }
             } elseif ($provider === 'nvidia' && !empty($this->nvidiaApiKey)) {
@@ -1210,6 +1212,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'nvidia', $tier, 'thinker');
                     $response['tier'] = $tier;
                     $response['attempts'] = $attempts;
+                    $response['tokens_out'] = $response['tokens_out'] ?? 0;
                     return $response;
                 }
             } elseif ($provider === 'openrouter' && !empty($this->openRouterApiKey)) {
@@ -1219,6 +1222,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
                     $response['tier'] = $tier;
                     $response['attempts'] = $attempts;
+                    $response['tokens_out'] = $response['tokens_out'] ?? 0;
                     return $response;
                 }
             } elseif ($provider === 'gemini' && !empty($this->geminiApiKey)) {
@@ -1232,6 +1236,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'gemini', $tier, 'thinker');
                     $response['tier'] = $tier;
                     $response['attempts'] = $attempts;
+                    $response['tokens_out'] = $response['tokens_out'] ?? 0;
                     return $response;
                 }
             }
@@ -1817,7 +1822,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $cleanText ?: $rawText,
                     'model' => $model,
-                    'tool_calls' => $executedCalls
+                    'tool_calls' => $executedCalls,
+                    'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
                 ];
             }
 
@@ -1860,7 +1866,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         'success' => true,
                         'answer' => $summary,
                         'model' => $model,
-                        'tool_calls' => $executedCalls
+                        'tool_calls' => $executedCalls,
+                        'tokens_out' => $tokensOut,
                     ];
                 }
 
@@ -1891,7 +1898,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         'success' => true,
                         'answer' => $content,
                         'model' => $model,
-                        'tool_calls' => []
+                        'tool_calls' => [],
+                        'tokens_out' => $tokensOut,
                     ];
                 } else {
                     $emptyReason = ($finishReason === 'length')
@@ -2083,7 +2091,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $finalText,
                     'model' => $model,
-                    'tool_calls' => $executedCalls
+                    'tool_calls' => $executedCalls,
+                    'tokens_out' => $tokensOut + (int)ceil(strlen($synthAccumulated) / 4),
                 ];
             }
 
@@ -2114,7 +2123,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $accumulated,
                     'model' => $model,
-                    'tool_calls' => []
+                    'tool_calls' => [],
+                    'tokens_out' => $tokensOut,
                 ];
             } else {
                 $emptyReason = ($finishReason === 'length')
@@ -2288,7 +2298,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         'success' => true,
                         'answer' => $content,
                         'model' => $model,
-                        'tool_calls' => $executedCalls
+                        'tool_calls' => $executedCalls,
+                        'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
                     ];
                 }
             }
@@ -2328,7 +2339,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         'success' => true,
                         'answer' => $content,
                         'model' => $model,
-                        'tool_calls' => []
+                        'tool_calls' => [],
+                        'tokens_out' => $tokensOut,
                     ];
                 } else {
                     $emptyReason = ($finishReason === 'length')
@@ -2515,7 +2527,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $finalText,
                     'model' => $model,
-                    'tool_calls' => $executedCalls
+                    'tool_calls' => $executedCalls,
+                    'tokens_out' => $tokensOut + (int)ceil(strlen($synthAccumulated) / 4),
                 ];
             }
 
@@ -2546,7 +2559,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $accumulated,
                     'model' => $model,
-                    'tool_calls' => []
+                    'tool_calls' => [],
+                    'tokens_out' => $tokensOut,
                 ];
             } else {
                 $emptyReason = ($finishReason === 'length')
@@ -2708,7 +2722,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $summary,
                     'model' => $model,
-                    'tool_calls' => $executedCalls
+                    'tool_calls' => $executedCalls,
+                    'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
                 ];
             }
 
@@ -2740,7 +2755,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $content,
                     'model' => $model,
-                    'tool_calls' => []
+                    'tool_calls' => [],
+                    'tokens_out' => $tokensOut,
                 ];
             } else {
                 $emptyReason = ($finishReason === 'length')
@@ -2915,7 +2931,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $finalText,
                     'model' => $model,
-                    'tool_calls' => $executedCalls
+                    'tool_calls' => $executedCalls,
+                    'tokens_out' => $tokensOut + (int)ceil(strlen($synthAccumulated) / 4),
                 ];
             }
 
@@ -2946,7 +2963,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $accumulated,
                     'model' => $model,
-                    'tool_calls' => []
+                    'tool_calls' => [],
+                    'tokens_out' => $tokensOut,
                 ];
             } else {
                 $emptyReason = ($finishReason === 'length')
@@ -3153,7 +3171,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         'success' => true,
                         'answer' => $synthRes['answer'],
                         'model' => $model,
-                        'tool_calls' => $executedCalls
+                        'tool_calls' => $executedCalls,
+                        'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
                     ];
                 } else {
                     $synthErr = substr($synthRes['error'] ?? 'Synthesis error', 0, 200);
@@ -3186,7 +3205,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'success' => true,
                     'answer' => $answerText,
                     'model' => $model,
-                    'tool_calls' => []
+                    'tool_calls' => [],
+                    'tokens_out' => $tokensOut,
                 ];
             } else {
                 $emptyReason = "Empty text response from Gemini (finishReason={$finishReason})";
