@@ -1372,6 +1372,35 @@ document.addEventListener('DOMContentLoaded', () => {
       aiBubble.innerHTML = formatMarkdown(fullAnswer);
       window.SFX?.playReplyChime();
 
+      // Render interactive study artifacts (flashcards, tests) directly in the message flow
+      if (toolCalls && toolCalls.length > 0) {
+        toolCalls.forEach(tc => {
+          if (tc.success !== false) {
+            let res = tc.result;
+            if (typeof res === 'string') {
+              try { res = JSON.parse(res); } catch (e) {}
+            }
+            if (tc.tool === 'create_flashcards' && res && (res.flashcards || Array.isArray(res))) {
+              if (!aiRow.querySelector('.flashcard-deck-artifact')) {
+                const deckWrapper = document.createElement('div');
+                deckWrapper.className = 'interactive-tool-artifact';
+                deckWrapper.style.marginTop = '12px';
+                deckWrapper.innerHTML = renderFlashcardDeck(res);
+                aiRow.appendChild(deckWrapper);
+              }
+            } else if (tc.tool === 'create_test' && res && (res.questions || Array.isArray(res))) {
+              if (!aiRow.querySelector('.test-sheet-artifact')) {
+                const testWrapper = document.createElement('div');
+                testWrapper.className = 'interactive-tool-artifact';
+                testWrapper.style.marginTop = '12px';
+                testWrapper.innerHTML = renderTestSheet(res);
+                aiRow.appendChild(testWrapper);
+              }
+            }
+          }
+        });
+      }
+
       if (finalProvider) {
         const provBadge = document.createElement('div');
         provBadge.className = 'provider-model-badge';
@@ -1449,6 +1478,35 @@ document.addEventListener('DOMContentLoaded', () => {
       bubble.className = 'msg-bubble-ai';
       bubble.innerHTML = formatMarkdown(content);
       row.appendChild(bubble);
+
+      // Render interactive study artifacts (flashcards, tests) directly in the message flow
+      if (toolCalls && toolCalls.length > 0) {
+        toolCalls.forEach(tc => {
+          if (tc.success !== false) {
+            let res = tc.result;
+            if (typeof res === 'string') {
+              try { res = JSON.parse(res); } catch (e) {}
+            }
+            if (tc.tool === 'create_flashcards' && res && (res.flashcards || Array.isArray(res))) {
+              if (!row.querySelector('.flashcard-deck-artifact')) {
+                const deckWrapper = document.createElement('div');
+                deckWrapper.className = 'interactive-tool-artifact';
+                deckWrapper.style.marginTop = '12px';
+                deckWrapper.innerHTML = renderFlashcardDeck(res);
+                row.appendChild(deckWrapper);
+              }
+            } else if (tc.tool === 'create_test' && res && (res.questions || Array.isArray(res))) {
+              if (!row.querySelector('.test-sheet-artifact')) {
+                const testWrapper = document.createElement('div');
+                testWrapper.className = 'interactive-tool-artifact';
+                testWrapper.style.marginTop = '12px';
+                testWrapper.innerHTML = renderTestSheet(res);
+                row.appendChild(testWrapper);
+              }
+            }
+          }
+        });
+      }
 
       if (provider) {
         const provBadge = document.createElement('div');
@@ -1729,8 +1787,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderFlashcardDeck(data) {
-    const cards = data.flashcards || data.cards || (Array.isArray(data) ? data : []);
-    if (!cards || cards.length === 0) return '';
+    const rawCards = data.flashcards || data.cards || (Array.isArray(data) ? data : []);
+    if (!rawCards || rawCards.length === 0) return '';
+    const cards = rawCards.map(c => ({
+      front: c.front || c.question || c.prompt || '',
+      back: c.back || c.answer || c.definition || '',
+      source: c.source || c.citation || (data.book_title || '')
+    })).filter(c => c.front && c.back);
+    if (cards.length === 0) return '';
     const deckId = 'deck_' + (++artifactCounter);
     const topic = data.topic || data.book_title || 'Study Flashcards';
     const bookTitle = data.book_title || '';
@@ -1801,13 +1865,22 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderTestSheet(data) {
-    const questions = data.questions || [];
-    if (!questions || questions.length === 0) return '';
+    const rawQuestions = data.questions || (Array.isArray(data) ? data : []);
+    if (!rawQuestions || rawQuestions.length === 0) return '';
+    const questions = rawQuestions.map(q => ({
+      question: q.question || q.prompt || '',
+      type: q.type || (Array.isArray(q.options) && q.options.length > 0 ? 'mcq' : 'short'),
+      options: Array.isArray(q.options) ? q.options : [],
+      answer: q.answer || q.correct_answer || '',
+      explanation: q.explanation || '',
+      citation: q.citation || (data.book_title || '')
+    })).filter(q => q.question);
+    if (questions.length === 0) return '';
     const testId = 'test_' + (++artifactCounter);
     const title = data.title || data.topic || 'Comprehension Test';
     const bookTitle = data.book_title || '';
     const difficulty = (data.difficulty || 'medium').toUpperCase();
-    const jsonStr = escapeHtml(JSON.stringify(data));
+    const jsonStr = escapeHtml(JSON.stringify({ questions, title, book_title: bookTitle, difficulty }));
 
     let qHtml = '';
     questions.forEach((q, idx) => {

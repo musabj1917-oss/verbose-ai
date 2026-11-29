@@ -52,10 +52,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'openrouter',
-                'models' => ['meta-llama/llama-3.3-70b-instruct'],
+                'models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct'],
                 'temperature' => 0.3,
                 'max_tokens' => 6000,
-                'stream_models' => ['meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-chat']
+                'stream_models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-chat']
             ],
             [
                 'step' => 3,
@@ -86,20 +86,20 @@ class AIService {
             [
                 'step' => 3,
                 'provider' => 'openrouter',
-                'models' => ['meta-llama/llama-3.3-70b-instruct'],
+                'models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct'],
                 'temperature' => 0.4,
                 'max_tokens' => 4096,
-                'stream_models' => ['meta-llama/llama-3.3-70b-instruct']
+                'stream_models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct']
             ]
         ],
         self::TIER_LIGHT => [
             [
                 'step' => 1,
                 'provider' => 'groq',
-                'models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b'],
+                'models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'],
                 'temperature' => 0.5,
                 'max_tokens' => 4096,
-                'stream_models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b']
+                'stream_models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b']
             ],
             [
                 'step' => 2,
@@ -112,10 +112,10 @@ class AIService {
             [
                 'step' => 3,
                 'provider' => 'openrouter',
-                'models' => ['meta-llama/llama-3.3-70b-instruct'],
+                'models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct'],
                 'temperature' => 0.5,
                 'max_tokens' => 4096,
-                'stream_models' => ['meta-llama/llama-3.3-70b-instruct']
+                'stream_models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct']
             ]
         ]
     ];
@@ -1242,6 +1242,53 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         return $answer;
     }
 
+    public static function formatPropertyForGemini(array $pDef): array {
+        $pType = strtoupper($pDef['type'] ?? 'STRING');
+        if ($pType === 'INT') $pType = 'INTEGER';
+        if ($pType === 'FLOAT') $pType = 'NUMBER';
+        if ($pType === 'BOOL') $pType = 'BOOLEAN';
+        if (!in_array($pType, ['STRING', 'INTEGER', 'NUMBER', 'BOOLEAN', 'ARRAY', 'OBJECT'])) {
+            $pType = 'STRING';
+        }
+
+        $prop = [
+            'type' => $pType,
+            'description' => $pDef['description'] ?? ''
+        ];
+
+        if ($pType === 'ARRAY') {
+            if (!empty($pDef['items']) && is_array($pDef['items'])) {
+                $prop['items'] = self::formatPropertyForGemini($pDef['items']);
+            } else {
+                $prop['items'] = ['type' => 'STRING'];
+            }
+        } elseif ($pType === 'OBJECT') {
+            if (!empty($pDef['properties']) && is_array($pDef['properties'])) {
+                $subProps = [];
+                foreach ($pDef['properties'] as $subName => $subDef) {
+                    if (is_array($subDef)) {
+                        $subProps[$subName] = self::formatPropertyForGemini($subDef);
+                    }
+                }
+                if (!empty($subProps)) {
+                    $prop['properties'] = $subProps;
+                }
+                if (!empty($pDef['required']) && is_array($pDef['required'])) {
+                    $validRequired = array_values(array_intersect($pDef['required'], array_keys($subProps)));
+                    if (!empty($validRequired)) {
+                        $prop['required'] = $validRequired;
+                    }
+                }
+            }
+        }
+
+        if (!empty($pDef['enum']) && is_array($pDef['enum'])) {
+            $prop['enum'] = array_values(array_map('strval', $pDef['enum']));
+        }
+
+        return $prop;
+    }
+
     public static function formatToolsForGemini(array $tools): array {
         $decls = [];
         foreach ($tools as $t) {
@@ -1258,24 +1305,19 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             if (!empty($schema['properties']) && is_array($schema['properties'])) {
                 $props = [];
                 foreach ($schema['properties'] as $pName => $pDef) {
-                    $pType = strtoupper($pDef['type'] ?? 'STRING');
-                    if ($pType === 'INT') $pType = 'INTEGER';
-                    if ($pType === 'FLOAT') $pType = 'NUMBER';
-                    if ($pType === 'BOOL') $pType = 'BOOLEAN';
-                    if (!in_array($pType, ['STRING', 'INTEGER', 'NUMBER', 'BOOLEAN', 'ARRAY', 'OBJECT'])) {
-                        $pType = 'STRING';
+                    if (is_array($pDef)) {
+                        $props[$pName] = self::formatPropertyForGemini($pDef);
                     }
-                    $props[$pName] = [
-                        'type' => $pType,
-                        'description' => $pDef['description'] ?? ''
-                    ];
                 }
                 $decl['parameters'] = [
                     'type' => 'OBJECT',
                     'properties' => $props
                 ];
                 if (!empty($schema['required']) && is_array($schema['required'])) {
-                    $decl['parameters']['required'] = $schema['required'];
+                    $validRequired = array_values(array_intersect($schema['required'], array_keys($props)));
+                    if (!empty($validRequired)) {
+                        $decl['parameters']['required'] = $validRequired;
+                    }
                 }
             }
             $decls[] = $decl;
@@ -1307,8 +1349,16 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                 $params['properties'] = empty($cleanProps) ? new stdClass() : $cleanProps;
             }
 
-            // Clean up annotations or non-schema fields that some external MCP servers include
-            unset($params['annotations'], $params['readOnlyHint'], $params['destructiveHint'], $params['idempotentHint'], $params['openWorldHint']);
+            // Clean up annotations and token-heavy definitions that bloat request sizes for external MCP servers
+            unset(
+                $params['$defs'],
+                $params['definitions'],
+                $params['annotations'],
+                $params['readOnlyHint'],
+                $params['destructiveHint'],
+                $params['idempotentHint'],
+                $params['openWorldHint']
+            );
 
             $formatted[] = [
                 'type' => 'function',

@@ -2334,6 +2334,20 @@ class MCPService {
             }
         }
 
+        // Optimize payload size: if query is specifically about study/curriculum and not external email/connectors,
+        // omit heavy external MCP tools to prevent Groq TPM limit exhaustion
+        if (!empty($queryContext)) {
+            $isStudyOrCoreQuery = (bool)preg_match('/\b(flashcard|flashcards|quiz|test|exam|study|book|read|search|page|chapter|author|curriculum|grade)\b/i', $queryContext);
+            $isEmailQuery = (bool)preg_match('/\b(email|mail|gmail|draft|inbox|send|message|recipient)\b/i', $queryContext);
+            if ($isStudyOrCoreQuery && !$isEmailQuery) {
+                $relevantExternal = array_filter($external, function($t) {
+                    $str = strtolower(($t['name'] ?? '') . ' ' . ($t['description'] ?? ''));
+                    return (bool)preg_match('/\b(flashcard|quiz|test|study|curriculum|book)\b/i', $str);
+                });
+                return array_merge($internal, array_values($relevantExternal));
+            }
+        }
+
         // If total tool count <= 20, return all
         if (count($all) <= 20) {
             return $all;
