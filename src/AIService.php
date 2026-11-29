@@ -46,7 +46,7 @@ class AIService {
                 'provider' => 'groq',
                 'models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'],
                 'temperature' => 0.3,
-                'max_tokens' => 1500,
+                'max_tokens' => 6000,
                 'stream_models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b']
             ],
             [
@@ -54,15 +54,15 @@ class AIService {
                 'provider' => 'openrouter',
                 'models' => ['meta-llama/llama-3.3-70b-instruct'],
                 'temperature' => 0.3,
-                'max_tokens' => 1500,
-                'stream_models' => ['meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-r1']
+                'max_tokens' => 6000,
+                'stream_models' => ['meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-chat']
             ],
             [
                 'step' => 3,
                 'provider' => 'gemini',
                 'models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash'],
                 'temperature' => 0.3,
-                'max_tokens' => 1500,
+                'max_tokens' => 6000,
                 'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash']
             ]
         ],
@@ -72,7 +72,7 @@ class AIService {
                 'provider' => 'groq',
                 'models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'],
                 'temperature' => 0.4,
-                'max_tokens' => 1500,
+                'max_tokens' => 4096,
                 'stream_models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b']
             ],
             [
@@ -80,7 +80,7 @@ class AIService {
                 'provider' => 'gemini',
                 'models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash'],
                 'temperature' => 0.4,
-                'max_tokens' => 1500,
+                'max_tokens' => 4096,
                 'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash']
             ],
             [
@@ -88,7 +88,7 @@ class AIService {
                 'provider' => 'openrouter',
                 'models' => ['meta-llama/llama-3.3-70b-instruct'],
                 'temperature' => 0.4,
-                'max_tokens' => 1500,
+                'max_tokens' => 4096,
                 'stream_models' => ['meta-llama/llama-3.3-70b-instruct']
             ]
         ],
@@ -98,7 +98,7 @@ class AIService {
                 'provider' => 'groq',
                 'models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b'],
                 'temperature' => 0.5,
-                'max_tokens' => 1500,
+                'max_tokens' => 4096,
                 'stream_models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b']
             ],
             [
@@ -106,7 +106,7 @@ class AIService {
                 'provider' => 'gemini',
                 'models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash'],
                 'temperature' => 0.5,
-                'max_tokens' => 1500,
+                'max_tokens' => 4096,
                 'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash']
             ],
             [
@@ -114,7 +114,7 @@ class AIService {
                 'provider' => 'openrouter',
                 'models' => ['meta-llama/llama-3.3-70b-instruct'],
                 'temperature' => 0.5,
-                'max_tokens' => 1500,
+                'max_tokens' => 4096,
                 'stream_models' => ['meta-llama/llama-3.3-70b-instruct']
             ]
         ]
@@ -123,6 +123,30 @@ class AIService {
     public static function getWaterfallChain(string $tier): array {
         $tier = self::normalizeTier($tier);
         return self::WATERFALL_CHAINS[$tier] ?? self::WATERFALL_CHAINS[self::TIER_MEDIUM];
+    }
+
+    /**
+     * Format a detailed breakdown of all attempted models and failure diagnostics.
+     */
+    public static function formatAttemptsSummary(array $attempts, string $tier): string {
+        $tierLabel = ucfirst($tier);
+        $out = "⚠️ **Verbose {$tierLabel} Cluster: All AI Models Failed**\n\n";
+        $out .= "The system attempted every fallback model in the waterfall cascade, but none was able to generate an answer:\n\n";
+        foreach ($attempts as $idx => $att) {
+            $prov = strtoupper($att['provider'] ?? 'UNKNOWN');
+            $mod = $att['model'] ?? 'unknown';
+            $code = $att['http_code'] ?? 0;
+            $finish = $att['finish_reason'] ?? 'none';
+            $err = $att['error'] ?? 'Unknown error';
+            if (mb_strlen($err, 'UTF-8') > 200) {
+                $err = mb_substr($err, 0, 200, 'UTF-8') . '...';
+            }
+            $out .= ($idx + 1) . ". **{$prov}** (`{$mod}`)\n";
+            $out .= "   - HTTP Code: `{$code}`" . ($finish !== 'none' ? " | Finish Reason: `{$finish}`" : "") . "\n";
+            $out .= "   - Diagnostic: {$err}\n\n";
+        }
+        $out .= "Please check your network connection, try switching to **Verbose Medium** or **Verbose Light**, or try again shortly.";
+        return $out;
     }
 
     /**
@@ -915,7 +939,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
      * Routes queries across the chosen cluster with anti-hallucination verification,
      * autonomous MCP tool-calling execution, and unified waterfall fallback.
      */
-    public function generateGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null, $bookId = null, ?int $userId = null): array {
+    public function generateGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null, $bookId = null, ?int $userId = null, array $initialAttempts = []): array {
         $tier = self::normalizeTier($tier);
 
         if ($userId === null) {
@@ -929,10 +953,19 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             $tools = $mcp->getAllActiveTools($query);
         }
 
-        $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $tools, $bookId);
+        // Filter tools if photo/scannedTranscription is attached and query does not request tools
+        $activeTools = $tools;
+        if (!empty($scannedTranscription)) {
+            $toolKeywords = '/\b(flashcard|flashcards|quiz|test|exam|email|send\s+email|write\s+email|search|web_search|browse)\b/i';
+            if (!preg_match($toolKeywords, $query)) {
+                $activeTools = []; // Omit tool definitions to conserve Groq TPM context and prevent spurious function calls
+            }
+        }
+
+        $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $activeTools, $bookId);
         $userPrompt = "User Query: " . $query;
         if (!empty($scannedTranscription)) {
-            $userPrompt .= "\n\n[Context Notice: A scanned photo/document was provided. Answer the query thoroughly using the scanned transcription and any book context.]";
+            $userPrompt .= "\n\n[Instruction: Solve the questions and exercises from the transcribed document above completely and step-by-step in the worksheet's source language (e.g. Amharic). Do not merely transcribe or summarize.]";
         }
 
         $wrapAnswer = function(array $response, string $defaultModel) use ($tier, $citations) {
@@ -943,46 +976,55 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             return $response;
         };
 
+        $attempts = $initialAttempts;
+
         // Execute unified waterfall cascade from shared WATERFALL_CHAINS config
         $chain = self::getWaterfallChain($tier);
         foreach ($chain as $step) {
             $provider = $step['provider'];
             $models = $step['models'] ?? [];
             $temp = $step['temperature'] ?? 0.4;
-            $maxTok = $step['max_tokens'] ?? 1500;
+            $maxTok = $step['max_tokens'] ?? 4096;
 
             if ($provider === 'groq' && !empty($this->groqApiKey)) {
-                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $tools, $bookId, $tier, $userId);
+                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $activeTools, $bookId, $tier, $userId, $attempts);
                 if (!empty($response['success'])) {
                     $response['serving_step'] = $step['step'];
+                    $response['attempts'] = $attempts;
                     return $wrapAnswer($response, 'groq');
                 }
             } elseif ($provider === 'openrouter' && !empty($this->openRouterApiKey)) {
                 $includeReasoning = ($tier === self::TIER_PRO);
-                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $includeReasoning, $tools, $bookId, $tier, $userId);
+                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $includeReasoning, $activeTools, $bookId, $tier, $userId, $attempts);
                 if (!empty($response['success'])) {
                     $response['serving_step'] = $step['step'];
+                    $response['attempts'] = $attempts;
                     return $wrapAnswer($response, 'openrouter');
                 }
             } elseif ($provider === 'gemini' && !empty($this->geminiApiKey)) {
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $tools, $bookId, $tier, $userId);
+                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $activeTools, $bookId, $tier, $userId, $attempts);
                 if (!empty($response['success'])) {
                     $response['serving_step'] = $step['step'];
+                    $response['attempts'] = $attempts;
                     return $wrapAnswer($response, 'gemini');
                 }
             }
         }
 
-        // Final Fallback: Local Grounding Synthesizer
+        // All models failed in cascade!
         self::logIssue($userId, 'all_models_failed', 'CASCADE_EXHAUSTED', "Tier {$tier} all cascade steps exhausted");
-        $rawAnswer = $this->synthesizeLocalGroundedAnswer($query, $citations, $mode, $scannedTranscription);
+
+        // Format detailed failure summary showing every attempt and reason
+        $failureSummary = self::formatAttemptsSummary($attempts, $tier);
+
         return [
-            'success' => true,
+            'success' => false,
             'tier' => $tier,
-            'provider' => "Verbose {$tier} Neural Engine",
+            'provider' => "Verbose {$tier} Cluster (Failed)",
             'tool_calls' => [],
-            'serving_step' => 'local_fallback',
-            'answer' => $this->postProcessAndValidateAttribution($rawAnswer, $citations)
+            'serving_step' => 'failed',
+            'attempts' => $attempts,
+            'answer' => $failureSummary
         ];
     }
 
@@ -1003,37 +1045,52 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             $tools = $mcp->getAllActiveTools($query);
         }
 
-        $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $tools, $bookId);
+        // Filter tools if photo/scannedTranscription is attached and query does not request tools
+        $activeTools = $tools;
+        if (!empty($scannedTranscription)) {
+            $toolKeywords = '/\b(flashcard|flashcards|quiz|test|exam|email|send\s+email|write\s+email|search|web_search|browse)\b/i';
+            if (!preg_match($toolKeywords, $query)) {
+                $activeTools = []; // Omit tool definitions to conserve Groq TPM context and prevent spurious function calls
+            }
+        }
+
+        $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $activeTools, $bookId);
         $userPrompt = "User Query: " . $query;
         if (!empty($scannedTranscription)) {
-            $userPrompt .= "\n\n[Context Notice: A scanned photo/document was provided. Answer the query thoroughly using the scanned transcription and any book context.]";
+            $userPrompt .= "\n\n[Instruction: Solve the questions and exercises from the transcribed document above completely and step-by-step in the worksheet's source language (e.g. Amharic). Do not merely transcribe or summarize.]";
         }
+
+        $attempts = [];
 
         // Execute streaming waterfall cascade for selected tier
         $chain = self::getWaterfallChain($tier);
         foreach ($chain as $step) {
             $provider = $step['provider'];
             $streamModels = $step['stream_models'] ?? $step['models'] ?? [];
+            $temp = $step['temperature'] ?? 0.4;
+            $maxTok = $step['max_tokens'] ?? 4096;
 
             if ($provider === 'openrouter' && !empty($this->openRouterApiKey)) {
-                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $tools, $bookId, $tier, $userId);
+                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $activeTools, $bookId, $tier, $userId, $attempts);
                 if (!empty($response['success'])) {
                     $response['serving_step'] = $step['step'];
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
                     $response['tier'] = $tier;
+                    $response['attempts'] = $attempts;
                     return $response;
                 }
             } elseif ($provider === 'groq' && !empty($this->groqApiKey)) {
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $tools, $bookId, $tier, $userId);
+                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $activeTools, $bookId, $tier, $userId, $attempts);
                 if (!empty($response['success'])) {
                     $response['serving_step'] = $step['step'];
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
                     $response['tier'] = $tier;
+                    $response['attempts'] = $attempts;
                     return $response;
                 }
             } elseif ($provider === 'gemini' && !empty($this->geminiApiKey)) {
                 // Gemini synchronous fallback with simulated onToken emission
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $streamModels, 0.4, 1500, $tools, $bookId, $tier, $userId);
+                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $streamModels, $temp, $maxTok, $activeTools, $bookId, $tier, $userId, $attempts);
                 if (!empty($response['success'])) {
                     $response['serving_step'] = $step['step'];
                     if (is_callable($onToken) && !empty($response['answer'])) {
@@ -1041,13 +1098,14 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                     }
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'gemini', $tier, 'thinker');
                     $response['tier'] = $tier;
+                    $response['attempts'] = $attempts;
                     return $response;
                 }
             }
         }
 
-        // Fallback: Non-streaming cascade
-        $fallback = $this->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier, $tools, $bookId, $userId);
+        // Fallback: Non-streaming cascade carrying all accumulated stream attempts
+        $fallback = $this->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier, $tools, $bookId, $userId, $attempts);
         if (is_callable($onToken) && !empty($fallback['answer'])) {
             $onToken($fallback['answer']);
         }
@@ -1271,13 +1329,32 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
 
     private function buildSystemPrompt($bookTitle, $citations, $mode = 'ask', $scannedTranscription = null, $tier = self::TIER_MEDIUM, array $tools = [], $bookId = null) {
         $scannedSection = "";
+        $worksheetSolverDirectives = "";
         if (!empty($scannedTranscription)) {
             $cleanTranscription = trim(preg_replace('/<think>.*?<\/think>\s*/s', '', $scannedTranscription));
             if (!empty($cleanTranscription)) {
+                // Cap optical transcription to ~3000 chars to avoid TPM/request limits on Groq while preserving the questions
+                if (mb_strlen($cleanTranscription, 'UTF-8') > 3000) {
+                    $cleanTranscription = mb_substr($cleanTranscription, 0, 3000, 'UTF-8') . "\n[... truncated for context limits ...]";
+                }
                 $scannedSection = "\n=== OPTICAL TRANSCRIPTION FROM SCANNED DOCUMENT / PHOTO ===\n" .
                     "The user provided a photo/document which was optically transcribed verbatim below:\n\"\"\"\n" .
                     $cleanTranscription .
                     "\n\"\"\"\n";
+
+                $worksheetSolverDirectives = "\n\n=== MANDATORY WORKSHEET & DOCUMENT SOLVER DIRECTIVES ===\n" .
+                    "1. ACTIVE ACADEMIC SOLVER (DO NOT MERELY ECHO OR TRANSCRIBE):\n" .
+                    "   - You are an expert academic tutor and problem solver.\n" .
+                    "   - You must actively SOLVE and provide answers to every question, exercise, problem statement, or prompt from the transcribed document above.\n" .
+                    "   - Do NOT simply repeat, summarize, describe, or re-transcribe what is on the page! Provide the actual solutions and answers.\n" .
+                    "2. NATIVE LANGUAGE FIDELITY (AMHARIC & SOURCE LANGUAGE MATCH):\n" .
+                    "   - You MUST respond in the EXACT SAME LANGUAGE as the transcribed worksheet or document.\n" .
+                    "   - If the worksheet, questions, or text are in Amharic (አማርኛ), you MUST write your entire response, solutions, step-by-step reasoning, and answers in fluent, accurate Amharic (አማርኛ).\n" .
+                    "   - If the worksheet is in English, respond in English.\n" .
+                    "3. QUESTION-BY-QUESTION RESOLUTION:\n" .
+                    "   - Clearly number and solve each question in order (e.g., ጥያቄ 1, ጥያቄ 2... or Question 1, Question 2...).\n" .
+                    "   - For multiple-choice questions, clearly indicate the correct letter (e.g. ሀ, ለ, ሐ, መ or A, B, C, D), state the correct answer text, and provide a concise justification.\n" .
+                    "   - For math, open-ended, or comprehension problems, provide clear step-by-step reasoning.";
             }
         }
 
@@ -1350,7 +1427,7 @@ CORE PRINCIPLES:
 1. Grounding in Scanned Photo: Answer the user's questions or solve problems grounded directly in the optical transcription above, supplemented by broad conceptual understanding.
 2. Direct Answer: If the user query or scanned photo presents specific questions or exercises, answer them directly, thoroughly, and with intellectual clarity.
 3. Intellectual Rigor: Speak with eloquence and depth.
-4. Natural & Articulate: Keep your tone thoughtful, articulate, and engaging.{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}";
+4. Natural & Articulate: Keep your tone thoughtful, articulate, and engaging.{$worksheetSolverDirectives}{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}";
             }
 
             return "You are Verbose AI ({$clusterBadge} Cluster), an insightful, eloquent literary, scientific, and general intelligence companion.
@@ -1363,7 +1440,7 @@ Keep your tone sophisticated, thoughtful, and articulate.{$mcpToolsHint}{$studyT
             return "You are Verbose AI ({$clusterBadge} Cluster), an expert literary and comprehension tutor.
 You have access to passages from \"{$bookTitle}\" below.
 {$scannedSection}
-TASK: Generate a thought-provoking comprehension question that tests understanding of these passages, incorporating necessary context. Always cite the relevant chapter or section.{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}
+TASK: Generate a thought-provoking comprehension question that tests understanding of these passages, incorporating necessary context. Always cite the relevant chapter or section.{$worksheetSolverDirectives}{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}
 
 " . (!empty($contextText) ? "VERIFIED BOOK EXCERPTS:\n{$contextText}" : "");
         }
@@ -1375,7 +1452,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
 1. Book Reference: When the user asks about \"{$bookTitle}\" or topics discussed in the excerpts below, utilize the excerpts and cite the printed page [Page X] or chapter where applicable.
 2. Comprehensive Knowledge (Not Confined to Book): You are NOT restricted to this book alone! You have full access to broader real-world knowledge, web search, writing tools, and conceptual reasoning. Never refuse to answer or say 'I could not find this in the textbook' when asked about external topics, web inquiries, drafting emails, or general questions.
 3. Category Integrity: When quoting definitions from the textbook, cite them faithfully without swapping categories.
-4. Factual Precision: Preserve numbered lists, exact steps, and specific definitions as stated in the textbook excerpts when discussing the book.{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}
+4. Factual Precision: Preserve numbered lists, exact steps, and specific definitions as stated in the textbook excerpts when discussing the book.{$worksheetSolverDirectives}{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}
 
 " . (!empty($contextText) ? "VERIFIED BOOK EXCERPTS:\n{$contextText}" : "");
     }
@@ -1406,7 +1483,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return $messages;
     }
 
-    private function callGroqModels($systemPrompt, $userPrompt, $history = [], array $models = ['qwen/qwen3.8-27b'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
+    private function callGroqModels($systemPrompt, $userPrompt, $history = [], array $models = ['qwen/qwen3.8-27b'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://api.groq.com/openai/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -1418,6 +1495,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 'max_tokens' => $maxTokens,
                 'messages' => $messages
             ];
+            if (strpos($model, 'gpt-oss') !== false) {
+                $payload['reasoning_effort'] = 'low';
+            }
             if (!empty($openAiTools)) {
                 $payload['tools'] = $openAiTools;
                 $payload['tool_choice'] = 'auto';
@@ -1431,24 +1511,70 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             $latencyMs = $res['latency_ms'] ?? 0;
             $tokensIn = $res['tokens_in'] ?? 0;
             $tokensOut = $res['tokens_out'] ?? 0;
+            $errSnippet = substr($res['error'] ?? '', 0, 200);
 
             if ($httpCode === 429) {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => 429,
+                    'finish_reason' => 'rate_limited',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Rate limit exceeded (429)'
+                ];
+                error_log("Verbose AI attempt failure: [groq/{$model}] HTTP 429 rate limit: {$errSnippet}");
                 self::logAIUsage('groq', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
                 self::logIssue($userId, 'rate_limited', 'HTTP_429_GROQ', "Groq model {$model} rate limit");
                 continue;
+            } elseif ($httpCode === 413) {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => 413,
+                    'finish_reason' => 'payload_too_large',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Payload Too Large / TPM limit exceeded (413)'
+                ];
+                error_log("Verbose AI attempt failure: [groq/{$model}] HTTP 413 payload too large: {$errSnippet}");
+                self::logAIUsage('groq', $model, $tier, $userId, 'error', 413, $latencyMs, $tokensIn, $tokensOut, 'http_413');
+                self::logIssue($userId, 'model_error', 'HTTP_413_GROQ', "Groq model {$model} payload too large: {$errSnippet}");
+                continue;
             } elseif (!empty($res['is_timeout'])) {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'timeout',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => "Timed out after {$latencyMs}ms"
+                ];
+                error_log("Verbose AI attempt failure: [groq/{$model}] timed out after {$latencyMs}ms");
                 self::logAIUsage('groq', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
                 self::logIssue($userId, 'timeout', 'TIMEOUT_GROQ', "Groq model {$model} timed out after {$latencyMs}ms");
                 continue;
             } elseif (!$res['success']) {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'error',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: "API error {$httpCode}"
+                ];
+                error_log("Verbose AI attempt failure: [groq/{$model}] HTTP {$httpCode}: {$errSnippet}");
                 $errType = "http_{$httpCode}";
                 self::logAIUsage('groq', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
-                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_GROQ", "Groq model {$model} failed: " . ($res['error'] ?? ''));
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_GROQ", "Groq model {$model} failed: {$errSnippet}");
                 continue;
             }
 
             self::logAIUsage('groq', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
 
+            $finishReason = $res['data']['choices'][0]['finish_reason'] ?? 'stop';
             $msg = $res['data']['choices'][0]['message'] ?? null;
             if (!empty($msg['tool_calls'])) {
                 // Tool call detected
@@ -1484,6 +1610,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'max_tokens' => $maxTokens,
                     'messages' => $stepMessages
                 ];
+                if (strpos($model, 'gpt-oss') !== false) {
+                    $synthPayload['reasoning_effort'] = 'low';
+                }
                 $synthRes = $this->httpPost($url, $synthPayload, $headers);
                 $rawText = $synthRes['success'] && isset($synthRes['data']['choices'][0]['message']['content'])
                     ? trim($synthRes['data']['choices'][0]['message']['content'])
@@ -1492,6 +1621,15 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 if (empty($cleanText) && !empty($executedCalls)) {
                     $cleanText = self::summarizeToolResults($executedCalls);
                 }
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn + ($synthRes['tokens_in'] ?? 0),
+                    'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
+                    'error' => null
+                ];
                 return [
                     'success' => true,
                     'answer' => $cleanText ?: $rawText,
@@ -1526,6 +1664,15 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
                     }
                     $summary = self::summarizeToolResults($executedCalls);
+                    $attempts[] = [
+                        'provider' => 'groq',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => $finishReason,
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => null
+                    ];
                     return [
                         'success' => true,
                         'answer' => $summary,
@@ -1535,19 +1682,55 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 }
 
                 if (!empty($content)) {
+                    $attempts[] = [
+                        'provider' => 'groq',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => $finishReason,
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => null
+                    ];
                     return [
                         'success' => true,
                         'answer' => $content,
                         'model' => $model,
                         'tool_calls' => []
                     ];
+                } else {
+                    $emptyReason = ($finishReason === 'length')
+                        ? 'Empty content: max_tokens exhausted during reasoning (finish_reason=length)'
+                        : "Empty content returned by model (finish_reason={$finishReason})";
+                    $attempts[] = [
+                        'provider' => 'groq',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => $finishReason,
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => $emptyReason
+                    ];
+                    error_log("Verbose AI attempt failure: [groq/{$model}] {$emptyReason}");
+                    self::logIssue($userId, 'empty_content', 'FINISH_REASON_' . strtoupper($finishReason), "Groq {$model} empty content: {$emptyReason}");
+                    continue;
                 }
+            } else {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => 'No message content in choice'
+                ];
+                continue;
             }
         }
-        return ['success' => false, 'error' => 'Groq inference failed'];
+        return ['success' => false, 'error' => 'All Groq models failed', 'attempts' => $attempts];
     }
 
-    private function callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['qwen/qwen3.8-27b'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
+    private function callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['qwen/qwen3.8-27b'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://api.groq.com/openai/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -1563,6 +1746,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 'stream' => true,
                 'messages' => $messages
             ];
+            if (strpos($model, 'gpt-oss') !== false) {
+                $payload['reasoning_effort'] = 'low';
+            }
             if (!empty($openAiTools)) {
                 $payload['tools'] = $openAiTools;
                 $payload['tool_choice'] = 'auto';
@@ -1576,19 +1762,65 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             $latencyMs = $meta['latency_ms'] ?? 0;
             $tokensIn = 0;
             $tokensOut = (int)ceil(strlen($accumulated) / 4);
+            $finishReason = $meta['finish_reason'] ?? 'stop';
+            $errSnippet = substr($meta['error'] ?? '', 0, 200);
 
             if ($httpCode === 429) {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => 429,
+                    'finish_reason' => 'rate_limited',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Rate limit exceeded (429)'
+                ];
+                error_log("Verbose AI attempt failure: [groq_stream/{$model}] HTTP 429: {$errSnippet}");
                 self::logAIUsage('groq', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
                 self::logIssue($userId, 'rate_limited', 'HTTP_429_GROQ_STREAM', "Groq stream {$model} rate limit");
                 continue;
+            } elseif ($httpCode === 413) {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => 413,
+                    'finish_reason' => 'payload_too_large',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Payload Too Large / TPM limit exceeded (413)'
+                ];
+                error_log("Verbose AI attempt failure: [groq_stream/{$model}] HTTP 413: {$errSnippet}");
+                self::logAIUsage('groq', $model, $tier, $userId, 'error', 413, $latencyMs, $tokensIn, $tokensOut, 'http_413');
+                self::logIssue($userId, 'model_error', 'HTTP_413_GROQ_STREAM', "Groq stream {$model} payload too large");
+                continue;
             } elseif (!empty($meta['is_timeout'])) {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'timeout',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => "Timed out after {$latencyMs}ms"
+                ];
+                error_log("Verbose AI attempt failure: [groq_stream/{$model}] timed out");
                 self::logAIUsage('groq', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
                 self::logIssue($userId, 'timeout', 'TIMEOUT_GROQ_STREAM', "Groq stream {$model} timed out");
                 continue;
             } elseif (!$res) {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'error',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: "Stream error {$httpCode}"
+                ];
+                error_log("Verbose AI attempt failure: [groq_stream/{$model}] HTTP {$httpCode}: {$errSnippet}");
                 $errType = "http_{$httpCode}";
                 self::logAIUsage('groq', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
-                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_GROQ_STREAM", "Groq stream {$model} failed: " . ($meta['error'] ?? ''));
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_GROQ_STREAM", "Groq stream {$model} failed: {$errSnippet}");
                 continue;
             }
 
@@ -1632,6 +1864,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'stream' => true,
                     'messages' => $stepMessages
                 ];
+                if (strpos($model, 'gpt-oss') !== false) {
+                    $synthPayload['reasoning_effort'] = 'low';
+                }
                 $synthAccumulated = "";
                 $synthToolCalls = [];
                 $this->httpStream($url, $synthPayload, $headers, $onToken, $synthAccumulated, $synthToolCalls);
@@ -1639,6 +1874,15 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 if (empty($synthAccumulated) && is_callable($onToken)) {
                     $onToken($finalText);
                 }
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut + (int)ceil(strlen($synthAccumulated) / 4),
+                    'error' => null
+                ];
                 return [
                     'success' => true,
                     'answer' => $finalText,
@@ -1648,18 +1892,42 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             }
 
             if (!empty($accumulated)) {
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null
+                ];
                 return [
                     'success' => true,
                     'answer' => $accumulated,
                     'model' => $model,
                     'tool_calls' => []
                 ];
+            } else {
+                $emptyReason = ($finishReason === 'length')
+                    ? 'Empty stream content: max_tokens exhausted during reasoning (finish_reason=length)'
+                    : "Empty stream accumulated from model";
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => $httpCode ?: 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $emptyReason
+                ];
+                error_log("Verbose AI attempt failure: [groq_stream/{$model}] {$emptyReason}");
+                continue;
             }
         }
-        return ['success' => false];
+        return ['success' => false, 'attempts' => $attempts];
     }
 
-    private function callOpenRouterModels($systemPrompt, $userPrompt, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, $includeReasoning = false, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
+    private function callOpenRouterModels($systemPrompt, $userPrompt, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, $includeReasoning = false, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://openrouter.ai/api/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -1677,7 +1945,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             }
             if ($includeReasoning) {
                 $payload['include_reasoning'] = true;
-                $payload['reasoning'] = ['effort' => 'high'];
+                $payload['reasoning'] = ['effort' => 'low'];
             }
 
             $headers = [
@@ -1691,24 +1959,70 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             $latencyMs = $res['latency_ms'] ?? 0;
             $tokensIn = $res['tokens_in'] ?? 0;
             $tokensOut = $res['tokens_out'] ?? 0;
+            $errSnippet = substr($res['error'] ?? '', 0, 200);
 
             if ($httpCode === 429) {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => 429,
+                    'finish_reason' => 'rate_limited',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Rate limit exceeded (429)'
+                ];
+                error_log("Verbose AI attempt failure: [openrouter/{$model}] HTTP 429: {$errSnippet}");
                 self::logAIUsage('openrouter', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
                 self::logIssue($userId, 'rate_limited', 'HTTP_429_OPENROUTER', "OpenRouter model {$model} rate limit");
                 continue;
+            } elseif ($httpCode === 402) {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => 402,
+                    'finish_reason' => 'payment_required',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Payment Required / Insufficient credits (402)'
+                ];
+                error_log("Verbose AI attempt failure: [openrouter/{$model}] HTTP 402: {$errSnippet}");
+                self::logAIUsage('openrouter', $model, $tier, $userId, 'error', 402, $latencyMs, $tokensIn, $tokensOut, 'http_402');
+                self::logIssue($userId, 'model_error', 'HTTP_402_OPENROUTER', "OpenRouter model {$model} insufficient credits");
+                continue;
             } elseif (!empty($res['is_timeout'])) {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'timeout',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => "Timed out after {$latencyMs}ms"
+                ];
+                error_log("Verbose AI attempt failure: [openrouter/{$model}] timed out after {$latencyMs}ms");
                 self::logAIUsage('openrouter', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
                 self::logIssue($userId, 'timeout', 'TIMEOUT_OPENROUTER', "OpenRouter model {$model} timed out after {$latencyMs}ms");
                 continue;
             } elseif (!$res['success']) {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'error',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: "API error {$httpCode}"
+                ];
+                error_log("Verbose AI attempt failure: [openrouter/{$model}] HTTP {$httpCode}: {$errSnippet}");
                 $errType = "http_{$httpCode}";
                 self::logAIUsage('openrouter', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
-                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_OPENROUTER", "OpenRouter model {$model} failed: " . ($res['error'] ?? ''));
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_OPENROUTER", "OpenRouter model {$model} failed: {$errSnippet}");
                 continue;
             }
 
             self::logAIUsage('openrouter', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
 
+            $finishReason = $res['data']['choices'][0]['finish_reason'] ?? 'stop';
             $msg = $res['data']['choices'][0]['message'] ?? null;
             if (!empty($msg['tool_calls'])) {
                 // Tool call detected
@@ -1752,6 +2066,15 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     if (!empty($reasoning)) {
                         $content = "<think>\n" . $reasoning . "\n</think>\n\n" . $content;
                     }
+                    $attempts[] = [
+                        'provider' => 'openrouter',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => $finishReason,
+                        'tokens_in' => $tokensIn + ($synthRes['tokens_in'] ?? 0),
+                        'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
+                        'error' => null
+                    ];
                     return [
                         'success' => true,
                         'answer' => $content,
@@ -1770,19 +2093,54 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 }
 
                 if (!empty($content)) {
+                    $attempts[] = [
+                        'provider' => 'openrouter',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => $finishReason,
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => null
+                    ];
                     return [
                         'success' => true,
                         'answer' => $content,
                         'model' => $model,
                         'tool_calls' => []
                     ];
+                } else {
+                    $emptyReason = ($finishReason === 'length')
+                        ? 'Empty content: max_tokens exhausted during reasoning (finish_reason=length)'
+                        : "Empty content returned by model (finish_reason={$finishReason})";
+                    $attempts[] = [
+                        'provider' => 'openrouter',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => $finishReason,
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => $emptyReason
+                    ];
+                    error_log("Verbose AI attempt failure: [openrouter/{$model}] {$emptyReason}");
+                    continue;
                 }
+            } else {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => 'No message content in choice'
+                ];
+                continue;
             }
         }
-        return ['success' => false, 'error' => 'OpenRouter inference failed'];
+        return ['success' => false, 'error' => 'All OpenRouter models failed', 'attempts' => $attempts];
     }
 
-    private function callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
+    private function callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://openrouter.ai/api/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -1813,19 +2171,65 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             $latencyMs = $meta['latency_ms'] ?? 0;
             $tokensIn = 0;
             $tokensOut = (int)ceil(strlen($accumulated) / 4);
+            $finishReason = $meta['finish_reason'] ?? 'stop';
+            $errSnippet = substr($meta['error'] ?? '', 0, 200);
 
             if ($httpCode === 429) {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => 429,
+                    'finish_reason' => 'rate_limited',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Rate limit exceeded (429)'
+                ];
+                error_log("Verbose AI attempt failure: [openrouter_stream/{$model}] HTTP 429: {$errSnippet}");
                 self::logAIUsage('openrouter', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
                 self::logIssue($userId, 'rate_limited', 'HTTP_429_OPENROUTER_STREAM', "OpenRouter stream {$model} rate limit");
                 continue;
+            } elseif ($httpCode === 402) {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => 402,
+                    'finish_reason' => 'payment_required',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Payment Required / Insufficient credits (402)'
+                ];
+                error_log("Verbose AI attempt failure: [openrouter_stream/{$model}] HTTP 402: {$errSnippet}");
+                self::logAIUsage('openrouter', $model, $tier, $userId, 'error', 402, $latencyMs, $tokensIn, $tokensOut, 'http_402');
+                self::logIssue($userId, 'model_error', 'HTTP_402_OPENROUTER_STREAM', "OpenRouter stream {$model} insufficient credits");
+                continue;
             } elseif (!empty($meta['is_timeout'])) {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'timeout',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => "Timed out after {$latencyMs}ms"
+                ];
+                error_log("Verbose AI attempt failure: [openrouter_stream/{$model}] timed out");
                 self::logAIUsage('openrouter', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
                 self::logIssue($userId, 'timeout', 'TIMEOUT_OPENROUTER_STREAM', "OpenRouter stream {$model} timed out");
                 continue;
             } elseif (!$res) {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'error',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: "Stream error {$httpCode}"
+                ];
+                error_log("Verbose AI attempt failure: [openrouter_stream/{$model}] HTTP {$httpCode}: {$errSnippet}");
                 $errType = "http_{$httpCode}";
                 self::logAIUsage('openrouter', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
-                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_OPENROUTER_STREAM", "OpenRouter stream {$model} failed: " . ($meta['error'] ?? ''));
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_OPENROUTER_STREAM", "OpenRouter stream {$model} failed: {$errSnippet}");
                 continue;
             }
 
@@ -1876,6 +2280,15 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 if (empty($synthAccumulated) && is_callable($onToken)) {
                     $onToken($finalText);
                 }
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut + (int)ceil(strlen($synthAccumulated) / 4),
+                    'error' => null
+                ];
                 return [
                     'success' => true,
                     'answer' => $finalText,
@@ -1885,18 +2298,42 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             }
 
             if (!empty($accumulated)) {
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null
+                ];
                 return [
                     'success' => true,
                     'answer' => $accumulated,
                     'model' => $model,
                     'tool_calls' => []
                 ];
+            } else {
+                $emptyReason = ($finishReason === 'length')
+                    ? 'Empty stream content: max_tokens exhausted during reasoning (finish_reason=length)'
+                    : "Empty stream accumulated from model";
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => $httpCode ?: 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $emptyReason
+                ];
+                error_log("Verbose AI attempt failure: [openrouter_stream/{$model}] {$emptyReason}");
+                continue;
             }
         }
-        return ['success' => false];
+        return ['success' => false, 'attempts' => $attempts];
     }
 
-    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-2.5-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null) {
+    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-flash-lite-latest', 'gemini-3.8-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $contents = [];
         if (!empty($history) && is_array($history)) {
             $recent = array_slice($history, -10);
@@ -1940,25 +2377,57 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             $latencyMs = $res['latency_ms'] ?? 0;
             $tokensIn = $res['tokens_in'] ?? 0;
             $tokensOut = $res['tokens_out'] ?? 0;
+            $errSnippet = substr($res['error'] ?? '', 0, 200);
 
             if ($httpCode === 429) {
+                $attempts[] = [
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => 429,
+                    'finish_reason' => 'rate_limited',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Rate limit exceeded (429)'
+                ];
+                error_log("Verbose AI attempt failure: [gemini/{$model}] HTTP 429: {$errSnippet}");
                 self::logAIUsage('gemini', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
                 self::logIssue($userId, 'rate_limited', 'HTTP_429_GEMINI', "Gemini model {$model} rate limit");
                 continue;
             } elseif (!empty($res['is_timeout'])) {
+                $attempts[] = [
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'timeout',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => "Timed out after {$latencyMs}ms"
+                ];
+                error_log("Verbose AI attempt failure: [gemini/{$model}] timed out after {$latencyMs}ms");
                 self::logAIUsage('gemini', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
                 self::logIssue($userId, 'timeout', 'TIMEOUT_GEMINI', "Gemini model {$model} timed out after {$latencyMs}ms");
                 continue;
             } elseif (!$res['success']) {
+                $attempts[] = [
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'error',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: "API error {$httpCode}"
+                ];
+                error_log("Verbose AI attempt failure: [gemini/{$model}] HTTP {$httpCode}: {$errSnippet}");
                 $errType = "http_{$httpCode}";
                 self::logAIUsage('gemini', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
-                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_GEMINI", "Gemini model {$model} failed: " . ($res['error'] ?? ''));
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_GEMINI", "Gemini model {$model} failed: {$errSnippet}");
                 continue;
             }
 
             self::logAIUsage('gemini', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
 
             $candidate = $res['data']['candidates'][0] ?? null;
+            $finishReason = $candidate['finishReason'] ?? 'STOP';
             $parts = $candidate['content']['parts'] ?? [];
 
             // Check for functionCall
@@ -1995,8 +2464,19 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 }
 
                 // Feed functionResponse back to Gemini for final grounded synthesis
+                // Fix: Ensure empty args are encoded as empty JSON object {}, not empty array []
+                $sanitizedCandidateContent = $candidate['content'];
+                if (!empty($sanitizedCandidateContent['parts']) && is_array($sanitizedCandidateContent['parts'])) {
+                    foreach ($sanitizedCandidateContent['parts'] as &$part) {
+                        if (isset($part['functionCall']['args']) && empty($part['functionCall']['args'])) {
+                            $part['functionCall']['args'] = (object)[];
+                        }
+                    }
+                    unset($part);
+                }
+
                 $turnContents = $contents;
-                $turnContents[] = $candidate['content']; // Model's functionCall turn
+                $turnContents[] = $sanitizedCandidateContent; // Model's functionCall turn
                 $turnContents[] = [
                     'role' => 'user',
                     'parts' => [
@@ -2005,7 +2485,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                                 'name' => $toolName,
                                 'response' => [
                                     'name' => $toolName,
-                                    'content' => $toolResultData
+                                    'content' => is_array($toolResultData) ? $toolResultData : ['result' => $toolResultData]
                                 ]
                             ]
                         ]
@@ -2020,27 +2500,75 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         'maxOutputTokens' => $maxTokens
                     ]
                 ];
+                if (!empty($geminiTools)) {
+                    $synthPayload['tools'] = [['functionDeclarations' => $geminiTools]];
+                }
                 $synthRes = $this->httpPost($url, $synthPayload, ['Content-Type: application/json']);
                 if ($synthRes['success'] && !empty($synthRes['answer'])) {
+                    $attempts[] = [
+                        'provider' => 'gemini',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => $finishReason,
+                        'tokens_in' => $tokensIn + ($synthRes['tokens_in'] ?? 0),
+                        'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
+                        'error' => null
+                    ];
                     return [
                         'success' => true,
                         'answer' => $synthRes['answer'],
                         'model' => $model,
                         'tool_calls' => $executedCalls
                     ];
+                } else {
+                    $synthErr = substr($synthRes['error'] ?? 'Synthesis error', 0, 200);
+                    $attempts[] = [
+                        'provider' => 'gemini',
+                        'model' => $model,
+                        'http_code' => $synthRes['code'] ?? 0,
+                        'finish_reason' => 'synth_error',
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => "Function call synthesis failed: {$synthErr}"
+                    ];
+                    error_log("Verbose AI attempt failure: [gemini/{$model}] synthesis error: {$synthErr}");
+                    continue;
                 }
             }
 
-            if (!empty($res['answer'])) {
+            $answerText = trim($candidate['content']['parts'][0]['text'] ?? $res['answer'] ?? '');
+            if (!empty($answerText)) {
+                $attempts[] = [
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null
+                ];
                 return [
                     'success' => true,
-                    'answer' => $res['answer'],
+                    'answer' => $answerText,
                     'model' => $model,
                     'tool_calls' => []
                 ];
+            } else {
+                $emptyReason = "Empty text response from Gemini (finishReason={$finishReason})";
+                $attempts[] = [
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $emptyReason
+                ];
+                error_log("Verbose AI attempt failure: [gemini/{$model}] {$emptyReason}");
+                continue;
             }
         }
-        return ['success' => false, 'error' => 'All Gemini models attempted'];
+        return ['success' => false, 'error' => 'All Gemini models attempted', 'attempts' => $attempts];
     }
 
     private function httpStream($url, $data, $headers, $onToken, &$accumulated, &$toolCalls = [], &$meta = []) {
@@ -2075,6 +2603,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     $jsonStr = substr($line, 6);
                     if ($jsonStr === '[DONE]') continue;
                     $decoded = json_decode($jsonStr, true);
+                    if (isset($decoded['choices'][0]['finish_reason']) && is_string($decoded['choices'][0]['finish_reason'])) {
+                        $meta['finish_reason'] = $decoded['choices'][0]['finish_reason'];
+                    }
                     if (isset($decoded['choices'][0]['delta']['content']) && is_string($decoded['choices'][0]['delta']['content'])) {
                         $token = $decoded['choices'][0]['delta']['content'];
                         $accumulated .= $token;
@@ -2123,11 +2654,24 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             self::updateGroqQuotaHeaders($responseHeaders);
         }
 
+        $streamErr = $err;
+        if (empty($streamErr) && $code >= 400) {
+            $errJson = json_decode($buffer, true);
+            if (!empty($errJson['error'])) {
+                $streamErr = is_array($errJson['error']) ? ($errJson['error']['message'] ?? json_encode($errJson['error'], JSON_UNESCAPED_UNICODE)) : $errJson['error'];
+            } elseif (!empty($buffer)) {
+                $streamErr = substr(trim(strip_tags($buffer)), 0, 200);
+            } else {
+                $streamErr = "HTTP {$code}";
+            }
+        }
+
         $meta = [
             'http_code' => $code,
             'latency_ms' => $latencyMs,
-            'error' => $err,
+            'error' => $streamErr,
             'is_timeout' => ($curlErrno === CURLE_OPERATION_TIMEDOUT || $curlErrno === 28),
+            'finish_reason' => $meta['finish_reason'] ?? ($code >= 400 ? 'error' : 'stop'),
             'headers' => $responseHeaders
         ];
 
@@ -2216,9 +2760,27 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             ];
         }
 
+        $errMessage = null;
+        if (!empty($json['error'])) {
+            if (is_string($json['error'])) {
+                $errMessage = $json['error'];
+            } elseif (is_array($json['error'])) {
+                $errMessage = $json['error']['message'] ?? json_encode($json['error'], JSON_UNESCAPED_UNICODE);
+            }
+        }
+        if (empty($errMessage) && !empty($raw)) {
+            $cleanRaw = trim(strip_tags($raw));
+            if (!empty($cleanRaw)) {
+                $errMessage = substr($cleanRaw, 0, 200);
+            }
+        }
+        if (empty($errMessage)) {
+            $errMessage = "API error status: {$httpCode}";
+        }
+
         return [
             'success' => false,
-            'error' => "API error status: {$httpCode}",
+            'error' => $errMessage,
             'code' => $httpCode,
             'raw' => $raw,
             'data' => $json,
@@ -2232,11 +2794,10 @@ GROUNDING & KNOWLEDGE GUIDELINES:
     private function synthesizeLocalGroundedAnswer($query, $citations, $mode = 'ask', $scannedTranscription = null) {
         if (!empty($scannedTranscription)) {
             $cleanSnippet = trim(preg_replace('/<think>.*?<\/think>\s*/s', '', $scannedTranscription));
-            $snippet = function_exists('mb_substr') ? mb_substr($cleanSnippet, 0, 350, 'UTF-8') : substr($cleanSnippet, 0, 350);
-            return "Based on the optically transcribed document:\n\n"
-                 . "> *\"" . $snippet . (strlen($cleanSnippet) > 350 ? '...' : '') . "\"*\n\n"
-                 . "The document's visible content directly relates to your inquiry: **\"{$query}\"**.\n\n"
-                 . "• **Verified Source:** Scanned Document Optical Transcription";
+            return "⚠️ **AI unavailable, raw text only:**\n\n"
+                 . "The reasoning models were unable to generate solutions. Below is the raw optical transcription:\n\n"
+                 . "```text\n" . $cleanSnippet . "\n```\n\n"
+                 . "• **Verified Source:** Scanned Document Optical OCR";
         }
 
         // Email sending / drafting intent: autonomously invoke send_email or write_email tool
