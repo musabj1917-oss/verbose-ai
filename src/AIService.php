@@ -52,10 +52,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'nvidia',
-                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'nvidia/nemotron-3-ultra-550b-a55b'],
+                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'moonshotai/kimi-k3.1-pro', 'meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'nvidia/nemotron-3-ultra-550b-a55b'],
                 'temperature' => 0.3,
                 'max_tokens' => 6000,
-                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct']
+                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'moonshotai/kimi-k3.1-pro', 'meta/llama-3.3-70b-instruct']
             ],
             [
                 'step' => 3,
@@ -86,10 +86,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'nvidia',
-                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct', 'meta/llama-3.1-8b-instruct'],
+                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'moonshotai/kimi-k3.1-pro', 'meta/llama-3.3-70b-instruct', 'meta/llama-3.1-8b-instruct'],
                 'temperature' => 0.4,
                 'max_tokens' => 4096,
-                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct']
+                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'moonshotai/kimi-k3.1-pro', 'meta/llama-3.3-70b-instruct']
             ],
             [
                 'step' => 3,
@@ -120,10 +120,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'nvidia',
-                'models' => ['meta/llama-3.1-8b-instruct', 'nvidia/llama-3.1-nemotron-70b-instruct'],
+                'models' => ['meta/llama-3.1-8b-instruct', 'moonshotai/kimi-k3.1-pro', 'nvidia/llama-3.1-nemotron-70b-instruct'],
                 'temperature' => 0.5,
                 'max_tokens' => 4096,
-                'stream_models' => ['meta/llama-3.1-8b-instruct', 'nvidia/llama-3.1-nemotron-70b-instruct']
+                'stream_models' => ['meta/llama-3.1-8b-instruct', 'moonshotai/kimi-k3.1-pro', 'nvidia/llama-3.1-nemotron-70b-instruct']
             ],
             [
                 'step' => 3,
@@ -804,6 +804,9 @@ class AIService {
         }
         if (strpos($r, 'nemotron') !== false) {
             return "Verbose {$tierLabel} Nemotron";
+        }
+        if (strpos($r, 'kimi') !== false || strpos($r, 'moonshotai') !== false) {
+            return "Verbose {$tierLabel} Kimi";
         }
         if (strpos($r, 'nvidia') !== false || strpos($r, 'nim') !== false) {
             return "Verbose {$tierLabel} NIM";

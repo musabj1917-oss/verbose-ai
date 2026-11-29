@@ -497,18 +497,81 @@ body {
 }
 
 .provider-model-badge {
-  display: inline-flex;
+  display: none; /* replaced by action bar */
+}
+
+/* ── Message Action Bar ─────────────────────────────── */
+.msg-action-bar {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 0.68rem;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 2px 0;
+  flex-wrap: wrap;
+}
+.msg-action-provider {
+  font-size: 0.65rem;
   color: var(--text-dim);
   font-family: var(--font-mono);
   letter-spacing: 0.03em;
-  margin-top: 10px;
-  padding: 2px 6px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  background: var(--bg-card);
+  margin-right: 6px;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+.msg-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-family: var(--font-ui);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  min-height: 28px;
+  min-width: 28px;
+}
+.msg-action-btn:hover {
+  background: rgba(255,255,255,0.07);
+  color: var(--text-main);
+  border-color: var(--border-subtle);
+}
+.msg-action-btn.active {
+  color: #7eb8f7;
+  background: rgba(100,160,255,0.1);
+  border-color: rgba(100,160,255,0.25);
+}
+.msg-action-btn.like-btn.active { color: #7be87b; background: rgba(100,230,100,0.08); border-color: rgba(100,230,100,0.2); }
+.msg-action-btn.dislike-btn.active { color: #f97b7b; background: rgba(240,80,80,0.08); border-color: rgba(240,80,80,0.2); }
+.msg-action-btn.tts-btn.active { color: #c9aaff; background: rgba(160,120,255,0.1); border-color: rgba(160,120,255,0.25); }
+
+/* ── Mic Button (STT) ───────────────────────────────── */
+.btn-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.btn-mic:hover { background: rgba(255,255,255,0.07); color: var(--text-main); }
+.btn-mic.listening {
+  color: #f97b7b;
+  background: rgba(240,80,80,0.1);
+  animation: mic-pulse 1s ease-in-out infinite;
+}
+@keyframes mic-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
 }
 
 .msg-row.ai {

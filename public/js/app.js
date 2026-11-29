@@ -37,6 +37,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const attachedImageLabel = document.getElementById('attached-image-label');
   const btnRemoveImage = document.getElementById('btn-remove-image');
 
+  // STT / TTS
+  const btnMic = document.getElementById('btn-mic');
+  const btnTts = null; // TTS buttons are created per-message
+
   // Dedicated Settings Modal
   const settingsModal = document.getElementById('settings-modal');
   const btnOpenSettings = document.getElementById('btn-open-settings');
@@ -1380,7 +1384,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof res === 'string') {
               try { res = JSON.parse(res); } catch (e) {}
             }
-            if (tc.tool === 'create_flashcards' && res && (res.flashcards || Array.isArray(res))) {
+            if (tc.tool === 'create_flashcards' && res && (res.flashcards || res.type === 'flashcards' || Array.isArray(res))) {
               if (!aiRow.querySelector('.flashcard-deck-artifact')) {
                 const deckWrapper = document.createElement('div');
                 deckWrapper.className = 'interactive-tool-artifact';
@@ -1401,11 +1405,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
-      if (finalProvider) {
-        const provBadge = document.createElement('div');
-        provBadge.className = 'provider-model-badge';
-        provBadge.textContent = finalProvider;
-        aiRow.appendChild(provBadge);
+      // Action bar: Copy | Like | Dislike (replaces provider model badge header)
+      {
+        const bar = buildActionBar(fullAnswer, finalProvider);
+        aiRow.appendChild(bar);
       }
 
       if (finalCitations && finalCitations.length > 0) {
@@ -1487,7 +1490,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof res === 'string') {
               try { res = JSON.parse(res); } catch (e) {}
             }
-            if (tc.tool === 'create_flashcards' && res && (res.flashcards || Array.isArray(res))) {
+            if (tc.tool === 'create_flashcards' && res && (res.flashcards || res.type === 'flashcards' || Array.isArray(res))) {
               if (!row.querySelector('.flashcard-deck-artifact')) {
                 const deckWrapper = document.createElement('div');
                 deckWrapper.className = 'interactive-tool-artifact';
@@ -1508,11 +1511,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
-      if (provider) {
-        const provBadge = document.createElement('div');
-        provBadge.className = 'provider-model-badge';
-        provBadge.textContent = provider;
-        row.appendChild(provBadge);
+      {
+        const bar = buildActionBar(content, provider);
+        row.appendChild(bar);
       }
 
       if (citations && citations.length > 0) {
@@ -1581,7 +1582,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof deckData === 'string') {
           try { deckData = JSON.parse(deckData); } catch (e) {}
         }
-        if (deckData && (deckData.flashcards || Array.isArray(deckData))) {
+        if (deckData && (deckData.flashcards || deckData.type === 'flashcards' || Array.isArray(deckData))) {
           const deckWrapper = document.createElement('div');
           deckWrapper.style.marginTop = '12px';
           deckWrapper.innerHTML = renderFlashcardDeck(deckData);
@@ -1604,6 +1605,11 @@ document.addEventListener('DOMContentLoaded', () => {
         window.SFX?.playBlip(780, 0.03);
         accordion.classList.toggle('open');
       });
+
+      // Auto-open study tool accordions so the deck is immediately visible
+      if (toolName === 'create_flashcards' || toolName === 'create_test') {
+        accordion.classList.add('open');
+      }
 
       accordion.appendChild(header);
       accordion.appendChild(body);
@@ -1785,6 +1791,124 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
     </div>`;
   }
+
+  // ── buildActionBar ─────────────────────────────────────────
+  function buildActionBar(text, provider) {
+    const bar = document.createElement('div');
+    bar.className = 'msg-action-bar';
+
+    // Copy button
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'msg-action-btn copy-btn';
+    copyBtn.title = 'Copy reply';
+    copyBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy</span>`;
+    copyBtn.addEventListener('click', () => {
+      const plain = text.replace(/<[^>]+>/g, '').replace(/\*+|`+|#+/g, '').trim();
+      navigator.clipboard.writeText(plain).then(() => {
+        copyBtn.querySelector('span').textContent = 'Copied!';
+        copyBtn.classList.add('active');
+        setTimeout(() => { copyBtn.querySelector('span').textContent = 'Copy'; copyBtn.classList.remove('active'); }, 1800);
+      }).catch(() => {});
+    });
+
+    // Like button
+    const likeBtn = document.createElement('button');
+    likeBtn.className = 'msg-action-btn like-btn';
+    likeBtn.title = 'Good response';
+    likeBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>`;
+    likeBtn.addEventListener('click', () => {
+      likeBtn.classList.toggle('active');
+      if (likeBtn.classList.contains('active')) { dislikeBtn.classList.remove('active'); window.SFX?.playBlip(660, 0.04); }
+    });
+
+    // Dislike button
+    const dislikeBtn = document.createElement('button');
+    dislikeBtn.className = 'msg-action-btn dislike-btn';
+    dislikeBtn.title = 'Bad response';
+    dislikeBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3H10z"/><path d="M17 2h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"/></svg>`;
+    dislikeBtn.addEventListener('click', () => {
+      dislikeBtn.classList.toggle('active');
+      if (dislikeBtn.classList.contains('active')) { likeBtn.classList.remove('active'); window.SFX?.playBlip(300, 0.04); }
+    });
+
+    // TTS button
+    const ttsBtn = document.createElement('button');
+    ttsBtn.className = 'msg-action-btn tts-btn';
+    ttsBtn.title = 'Read aloud';
+    ttsBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
+    let ttsSpeaking = false;
+    ttsBtn.addEventListener('click', () => {
+      if (!window.speechSynthesis) return;
+      if (ttsSpeaking) {
+        window.speechSynthesis.cancel();
+        ttsSpeaking = false;
+        ttsBtn.classList.remove('active');
+        return;
+      }
+      const plain = text.replace(/<[^>]+>/g, '').replace(/\*+|`+|#+/g, '').trim();
+      const utt = new SpeechSynthesisUtterance(plain);
+      utt.rate = 0.95;
+      utt.onend = () => { ttsSpeaking = false; ttsBtn.classList.remove('active'); };
+      window.speechSynthesis.speak(utt);
+      ttsSpeaking = true;
+      ttsBtn.classList.add('active');
+    });
+
+    // Provider label (small, subdued — not a header)
+    if (provider) {
+      const provSpan = document.createElement('span');
+      provSpan.className = 'msg-action-provider';
+      provSpan.textContent = provider;
+      bar.appendChild(provSpan);
+    }
+
+    bar.appendChild(copyBtn);
+    bar.appendChild(likeBtn);
+    bar.appendChild(dislikeBtn);
+    bar.appendChild(ttsBtn);
+    return bar;
+  }
+
+  // ── STT (Speech-to-Text) ────────────────────────────────
+  (function initSTT() {
+    const micBtn = document.getElementById('btn-mic');
+    if (!micBtn) return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { micBtn.style.display = 'none'; return; }
+    const recog = new SpeechRecognition();
+    recog.continuous = false;
+    recog.interimResults = true;
+    recog.lang = 'auto';
+    let listening = false;
+    micBtn.addEventListener('click', () => {
+      if (listening) { recog.stop(); return; }
+      recog.start();
+    });
+    recog.onstart = () => {
+      listening = true;
+      micBtn.classList.add('listening');
+      micBtn.title = 'Listening… (tap to stop)';
+    };
+    recog.onresult = (e) => {
+      let interim = '', final = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) final += t; else interim += t;
+      }
+      if (promptInput) promptInput.value = final || interim;
+      if (promptInput) { promptInput.dispatchEvent(new Event('input')); }
+    };
+    recog.onend = () => {
+      listening = false;
+      micBtn.classList.remove('listening');
+      micBtn.title = 'Voice input';
+    };
+    recog.onerror = (e) => {
+      listening = false;
+      micBtn.classList.remove('listening');
+      error_log && console.warn('STT error:', e.error);
+    };
+  })();
 
   function renderFlashcardDeck(data) {
     const rawCards = data.flashcards || data.cards || (Array.isArray(data) ? data : []);
