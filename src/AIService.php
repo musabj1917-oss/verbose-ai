@@ -835,6 +835,202 @@ class AIService {
         return mb_substr($out, 0, 140);
     }
 
+    /**
+     * Dedicated structured JSON extraction from an image using multi-model vision cascade.
+     * Enforces JSON response mode (Gemini responseMimeType: application/json) and returns decoded associative array.
+     */
+    public function extractStructuredFromImage(string $imageDataUrl, string $systemPrompt, string $userPrompt): array {
+        if (empty($imageDataUrl) || !is_string($imageDataUrl)) {
+            return [
+                'success' => false,
+                'error' => 'No image provided for structured extraction.'
+            ];
+        }
+
+        if (preg_match('/^data:video\//i', $imageDataUrl)) {
+            return [
+                'success' => false,
+                'error' => 'Video files cannot be processed for receipt extraction.'
+            ];
+        }
+
+        $isDataImage = preg_match('/^data:image\/(jpeg|jpg|png|webp|gif|bmp);base64,/i', $imageDataUrl);
+        $isUrlImage = filter_var($imageDataUrl, FILTER_VALIDATE_URL);
+
+        if (!$isDataImage && !$isUrlImage) {
+            return [
+                'success' => false,
+                'error' => 'Unsupported image format. Please provide a JPEG, PNG, or WEBP image.'
+            ];
+        }
+
+        $attempts = [];
+        $geminiModels = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+        $orModels = [
+            'nvidia/nemotron-3.5-super-vl:free',
+            'particle-ai/particle-1:free'
+        ];
+
+        // 1. Try Gemini Vision First (native responseMimeType = application/json)
+        if (!empty($this->geminiApiKey)) {
+            $mime = 'image/jpeg';
+            $base64 = $imageDataUrl;
+            if (preg_match('/^data:([^;]+);base64,(.+)$/', $imageDataUrl, $matches)) {
+                $mime = $matches[1];
+                $base64 = $matches[2];
+            }
+
+            foreach ($geminiModels as $gmod) {
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/{$gmod}:generateContent?key=" . urlencode($this->geminiApiKey);
+                $payload = [
+                    'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
+                    'contents' => [
+                        [
+                            'role' => 'user',
+                            'parts' => [
+                                ['text' => $userPrompt],
+                                ['inline_data' => ['mime_type' => $mime, 'data' => $base64]]
+                            ]
+                        ]
+                    ],
+                    'generationConfig' => [
+                        'responseMimeType' => 'application/json',
+                        'temperature' => 0.1
+                    ]
+                ];
+                $res = $this->httpPost($url, $payload, ['Content-Type: application/json']);
+                if (empty($res['success']) || empty($res['answer'])) {
+                    $attempts[] = 'Gemini ' . $gmod . ': ' . self::briefVisionError($res);
+                } else {
+                    $rawJson = trim($res['answer']);
+                    $decoded = json_decode($rawJson, true);
+                    if (is_array($decoded)) {
+                        return [
+                            'success' => true,
+                            'data' => $decoded,
+                            'provider' => 'gemini',
+                            'model' => $gmod,
+                            'raw_json' => $rawJson
+                        ];
+                    }
+                    if (preg_match('/\{[\s\S]*\}/', $rawJson, $m)) {
+                        $decoded = json_decode($m[0], true);
+                        if (is_array($decoded)) {
+                            return [
+                                'success' => true,
+                                'data' => $decoded,
+                                'provider' => 'gemini',
+                                'model' => $gmod,
+                                'raw_json' => $m[0]
+                            ];
+                        }
+                    }
+                    $attempts[] = 'Gemini ' . $gmod . ': invalid JSON response';
+                }
+            }
+        }
+
+        // 2. NVIDIA NIM Vision
+        if (!empty($this->nvidiaApiKey)) {
+            $url = "https://integrate.api.nvidia.com/v1/chat/completions";
+            $nvVisionModels = ['meta/llama-3.2-11b-vision-instruct'];
+            foreach ($nvVisionModels as $model) {
+                $payload = [
+                    'model' => $model,
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemPrompt . "\nRespond ONLY with a valid JSON object."],
+                        [
+                            'role' => 'user',
+                            'content' => [
+                                ['type' => 'text', 'text' => $userPrompt],
+                                ['type' => 'image_url', 'image_url' => ['url' => $imageDataUrl]]
+                            ]
+                        ]
+                    ],
+                    'temperature' => 0.1,
+                    'max_tokens' => 2000
+                ];
+                $headers = [
+                    'Content-Type: application/json; charset=utf-8',
+                    'Authorization: Bearer ' . $this->nvidiaApiKey
+                ];
+                $res = $this->httpPost($url, $payload, $headers);
+                if (empty($res['success']) || !isset($res['data']['choices'][0]['message'])) {
+                    $attempts[] = 'NVIDIA ' . $model . ': ' . self::briefVisionError($res);
+                } else {
+                    $ans = trim($res['data']['choices'][0]['message']['content'] ?? '');
+                    if (preg_match('/\{[\s\S]*\}/', $ans, $m)) {
+                        $decoded = json_decode($m[0], true);
+                        if (is_array($decoded)) {
+                            return [
+                                'success' => true,
+                                'data' => $decoded,
+                                'provider' => 'nvidia',
+                                'model' => $model,
+                                'raw_json' => $m[0]
+                            ];
+                        }
+                    }
+                    $attempts[] = 'NVIDIA ' . $model . ': no valid JSON extracted';
+                }
+            }
+        }
+
+        // 3. Fallback: OpenRouter Vision
+        if (!empty($this->openRouterApiKey)) {
+            $url = "https://openrouter.ai/api/v1/chat/completions";
+            foreach ($orModels as $model) {
+                $payload = [
+                    'model' => $model,
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemPrompt . "\nRespond ONLY with a valid JSON object."],
+                        [
+                            'role' => 'user',
+                            'content' => [
+                                ['type' => 'text', 'text' => $userPrompt],
+                                ['type' => 'image_url', 'image_url' => ['url' => $imageDataUrl]]
+                            ]
+                        ]
+                    ],
+                    'temperature' => 0.1,
+                    'max_tokens' => 2000,
+                    'include_reasoning' => false
+                ];
+                $headers = [
+                    'Content-Type: application/json; charset=utf-8',
+                    'Authorization: Bearer ' . $this->openRouterApiKey,
+                    'HTTP-Referer: https://verboseai.vercel.app',
+                    'X-Title: Verbose AI Vision'
+                ];
+                $res = $this->httpPost($url, $payload, $headers);
+                if (empty($res['success']) || !isset($res['data']['choices'][0]['message'])) {
+                    $attempts[] = 'OpenRouter ' . $model . ': ' . self::briefVisionError($res);
+                } else {
+                    $content = trim($res['data']['choices'][0]['message']['content'] ?? '');
+                    if (preg_match('/\{[\s\S]*\}/', $content, $m)) {
+                        $decoded = json_decode($m[0], true);
+                        if (is_array($decoded)) {
+                            return [
+                                'success' => true,
+                                'data' => $decoded,
+                                'provider' => 'openrouter',
+                                'model' => $model,
+                                'raw_json' => $m[0]
+                            ];
+                        }
+                    }
+                    $attempts[] = 'OpenRouter ' . $model . ': no valid JSON extracted';
+                }
+            }
+        }
+
+        error_log('[extractStructuredFromImage] all models failed: ' . implode(' | ', $attempts));
+        return [
+            'success' => false,
+            'error' => 'Receipt OCR analysis failed: ' . (!empty($attempts) ? implode('; ', $attempts) : 'No vision provider available.')
+        ];
+    }
+
     public function analyzePhoto($imageDataUrl, $userPrompt = '', $tier = self::TIER_MEDIUM, $isUnlimited = false, $bookTitle = null, $citations = []): array {
         $tier = self::normalizeTier($tier);
 

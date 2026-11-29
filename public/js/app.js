@@ -2592,10 +2592,43 @@ document.addEventListener('DOMContentLoaded', () => {
     createNewChat();
   }
 
+  // Helper to resize receipt images client-side before sending to server (max 1600px long side, 0.85 JPEG)
+  function resizeReceiptImage(file, maxDimension = 1600, quality = 0.85) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image file'));
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Failed to load image'));
+        img.onload = () => {
+          let width = img.width;
+          let height = img.height;
+          if (width > maxDimension || height > maxDimension) {
+            if (width > height) {
+              height = Math.round((height * maxDimension) / width);
+              width = maxDimension;
+            } else {
+              width = Math.round((width * maxDimension) / height);
+              height = maxDimension;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          resolve(dataUrl);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   // Telebirr Premium & Credit Verification Handler (100 Birr = 1 Wk, 400 Birr = 4 Wks)
   const telebirrForm = document.getElementById('telebirr-verify-form');
   const telebirrInput = document.getElementById('telebirr-tx-input');
-  const telebirrAmountInput = document.getElementById('telebirr-amount-input');
   const telebirrFileInput = document.getElementById('telebirr-receipt-file');
   const telebirrFileLabel = document.getElementById('telebirr-file-label');
   const telebirrBtn = document.getElementById('btn-verify-telebirr');
@@ -2603,25 +2636,39 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let attachedReceiptBase64 = null;
 
-  telebirrFileInput?.addEventListener('change', (e) => {
+  telebirrFileInput?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      attachedReceiptBase64 = evt.target.result;
+    if (telebirrFileLabel) {
+      telebirrFileLabel.textContent = `Optimizing image...`;
+      telebirrFileLabel.style.color = '#ffd166';
+    }
+    try {
+      attachedReceiptBase64 = await resizeReceiptImage(file, 1600, 0.85);
       if (telebirrFileLabel) {
         telebirrFileLabel.textContent = `✓ Receipt attached (${file.name})`;
         telebirrFileLabel.style.color = '#ffd166';
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      attachedReceiptBase64 = null;
+      if (telebirrFileLabel) {
+        telebirrFileLabel.textContent = `Failed to process image`;
+        telebirrFileLabel.style.color = '#ff7b7b';
+      }
+    }
   });
 
   telebirrForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const txId = telebirrInput?.value.trim().toUpperCase();
-    const claimedAmt = parseFloat(telebirrAmountInput?.value || '0');
-    if (!txId && !attachedReceiptBase64) return;
+    const txId = telebirrInput?.value.trim().toUpperCase() || '';
+    if (!txId && !attachedReceiptBase64) {
+      if (telebirrStatus) {
+        telebirrStatus.style.display = 'block';
+        telebirrStatus.style.color = '#ff7b7b';
+        telebirrStatus.textContent = 'Please enter a transaction ID or attach a receipt screenshot.';
+      }
+      return;
+    }
 
     if (telebirrBtn) {
       telebirrBtn.disabled = true;
@@ -2630,7 +2677,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (telebirrStatus) {
       telebirrStatus.style.display = 'block';
       telebirrStatus.style.color = '#ffd166';
-      telebirrStatus.textContent = 'Verifying Telebirr transaction ' + (txId || '') + '...';
+      telebirrStatus.textContent = 'Verifying Telebirr payment' + (txId ? ' ' + txId : '') + '...';
     }
 
     try {
@@ -2639,24 +2686,46 @@ document.addEventListener('DOMContentLoaded', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           transaction_id: txId,
-          amount: claimedAmt,
           receipt_image: attachedReceiptBase64
         })
       });
-      const data = await res.json();
-      if (data.success) {
+
+      if (res.status === 413) {
+        if (telebirrStatus) {
+          telebirrStatus.style.color = '#ff7b7b';
+          telebirrStatus.textContent = 'Image too large, please try a smaller screenshot.';
+        }
+        window.SFX?.playBlip?.(300, 0.08);
+        return;
+      }
+
+      let data;
+      try {
+        data = await res.json();
+      } catch (jsonErr) {
+        if (telebirrStatus) {
+          telebirrStatus.style.color = '#ff7b7b';
+          telebirrStatus.textContent = (res.status === 413 || res.status === 504)
+            ? 'Image too large, please try a smaller screenshot.'
+            : 'Server returned an invalid response. Please try again.';
+        }
+        window.SFX?.playBlip?.(300, 0.08);
+        return;
+      }
+
+      if (data && data.success) {
         if (telebirrStatus) {
           telebirrStatus.style.color = '#7be87b';
           telebirrStatus.textContent = data.message || 'Payment verified successfully!';
         }
-        window.SFX?.playReplyChime();
+        window.SFX?.playReplyChime?.();
         setTimeout(() => { window.location.reload(); }, 1800);
       } else {
         if (telebirrStatus) {
           telebirrStatus.style.color = '#ff7b7b';
-          telebirrStatus.textContent = data.error || 'Verification failed. Please check details and try again.';
+          telebirrStatus.textContent = data?.error || 'Verification failed. Please check details and try again.';
         }
-        window.SFX?.playBlip(300, 0.08);
+        window.SFX?.playBlip?.(300, 0.08);
       }
     } catch (err) {
       if (telebirrStatus) {
