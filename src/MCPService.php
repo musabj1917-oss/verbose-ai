@@ -486,18 +486,18 @@ class MCPService {
                         'properties' => [
                             'book_id' => [
                                 'type' => 'integer',
-                                'description' => 'The unique ID of the textbook volume to study.'
+                                'description' => 'Optional unique ID of the textbook volume to study. If omitted, the active textbook or best-matching book for the topic will be automatically selected.'
                             ],
                             'topic' => [
                                 'type' => 'string',
-                                'description' => 'Optional topic, unit, or concept to focus flashcards on (e.g. "Democracy", "Chemical reactions", "Algebraic fractions").'
+                                'description' => 'Optional topic, unit, or concept to focus flashcards on (e.g. "Democracy", "Chemical reactions", "Algebraic fractions", "Virtue Ethics").'
                             ],
                             'count' => [
                                 'type' => 'integer',
                                 'description' => 'Number of flashcards to generate (default: 6, min: 1, max: 15).'
                             ]
                         ],
-                        'required' => ['book_id'],
+                        'required' => [],
                         'additionalProperties' => false
                     ],
                     'annotations' => [
@@ -520,11 +520,11 @@ class MCPService {
                         'properties' => [
                             'book_id' => [
                                 'type' => 'integer',
-                                'description' => 'The unique ID of the textbook volume.'
+                                'description' => 'Optional unique ID of the textbook volume. If omitted, the active textbook or best-matching book for the topic will be automatically selected.'
                             ],
                             'topic' => [
                                 'type' => 'string',
-                                'description' => 'Optional topic or unit to test (e.g. "Human Rights", "Photosynthesis").'
+                                'description' => 'Optional topic or unit to test (e.g. "Human Rights", "Photosynthesis", "Virtue Ethics").'
                             ],
                             'count' => [
                                 'type' => 'integer',
@@ -539,7 +539,7 @@ class MCPService {
                                 'description' => 'Difficulty level: "easy", "medium", or "hard" (default: "medium").'
                             ]
                         ],
-                        'required' => ['book_id'],
+                        'required' => [],
                         'additionalProperties' => false
                     ],
                     'annotations' => [
@@ -570,10 +570,15 @@ class MCPService {
     /**
      * Call an internal tool via the registry
      */
-    public function callTool(string $toolName, array $args) {
+    public function callTool(string $toolName, array $args, $activeBookId = null) {
         $registry = $this->getToolRegistry();
         if (!isset($registry[$toolName])) {
             throw new Exception("Unknown tool: '{$toolName}'");
+        }
+
+        // If tool is a study tool and book_id is missing/empty, inject activeBookId if available
+        if (in_array($toolName, ['create_flashcards', 'create_test']) && empty($args['book_id']) && !empty($activeBookId)) {
+            $args['book_id'] = (int)$activeBookId;
         }
 
         $entry = $registry[$toolName];
@@ -589,89 +594,243 @@ class MCPService {
     }
 
     /**
-     * Task 4: Create Study Flashcards from book content grounded in pgvector passages
+     * Resolve textbook for pedagogical study tools.
+     * Looks up by ID, topic matching across titles, semantic pgvector similarity,
+     * or chunk text search. If none found, returns available textbooks cleanly.
+     */
+    private function resolveBookForStudyTool(PDO $pdo, ?int $bookId, string $topic, string $toolType = 'flashcards'): array {
+        // 1. Explicit ID lookup
+        if (!empty($bookId)) {
+            $bStmt = $pdo->prepare("SELECT id, title, author FROM books WHERE id = ? LIMIT 1");
+            $bStmt->execute([$bookId]);
+            $book = $bStmt->fetch(PDO::FETCH_ASSOC);
+            if ($book) {
+                return ['book' => $book, 'error' => null];
+            }
+        }
+
+        $cleanTopic = trim($topic);
+
+        // 2. Lookup by topic if provided
+        if (!empty($cleanTopic)) {
+            // 2a. Title or description match
+            $tStmt = $pdo->prepare("SELECT id, title, author FROM books WHERE is_active = true AND (title ILIKE ? OR description ILIKE ?) ORDER BY id ASC LIMIT 1");
+            $tStmt->execute(['%' . $cleanTopic . '%', '%' . $cleanTopic . '%']);
+            $matched = $tStmt->fetch(PDO::FETCH_ASSOC);
+            if ($matched) {
+                return ['book' => $matched, 'error' => null];
+            }
+
+            // 2b. Check significant keywords from topic
+            $words = array_filter(preg_split('/[^a-zA-Z0-9]+/', $cleanTopic), function($w) {
+                return strlen($w) >= 4;
+            });
+            if (!empty($words)) {
+                foreach ($words as $word) {
+                    $wStmt = $pdo->prepare("SELECT id, title, author FROM books WHERE is_active = true AND (title ILIKE ? OR description ILIKE ?) ORDER BY id ASC LIMIT 1");
+                    $wStmt->execute(['%' . $word . '%', '%' . $word . '%']);
+                    $wMatch = $wStmt->fetch(PDO::FETCH_ASSOC);
+                    if ($wMatch) {
+                        return ['book' => $wMatch, 'error' => null];
+                    }
+                }
+            }
+
+            // 2c. Semantic pgvector search across all active books
+            try {
+                $vec = Embedder::embedOne($cleanTopic);
+                if ($vec) {
+                    $literal = Embedder::toLiteral($vec);
+                    $vStmt = $pdo->prepare("
+                        SELECT b.id, b.title, b.author, (1 - (bc.embedding <=> CAST(:q AS vector))) AS sim
+                        FROM book_chunks bc
+                        JOIN books b ON b.id = bc.book_id
+                        WHERE b.is_active = true
+                          AND bc.embedding IS NOT NULL
+                          AND (bc.is_front_matter = false OR bc.is_front_matter IS NULL)
+                        ORDER BY sim DESC
+                        LIMIT 1
+                    ");
+                    $vStmt->execute([':q' => $literal]);
+                    $topSim = $vStmt->fetch(PDO::FETCH_ASSOC);
+                    if ($topSim && floatval($topSim['sim']) >= 0.38) {
+                        return ['book' => ['id' => (int)$topSim['id'], 'title' => $topSim['title'], 'author' => $topSim['author']], 'error' => null];
+                    }
+                }
+            } catch (Throwable $ve) {
+                error_log("resolveBookForStudyTool vector search error: " . $ve->getMessage());
+            }
+
+            // 2d. Keyword text search in chunk_text
+            try {
+                $kStmt = $pdo->prepare("
+                    SELECT b.id, b.title, b.author
+                    FROM book_chunks bc
+                    JOIN books b ON b.id = bc.book_id
+                    WHERE b.is_active = true
+                      AND bc.chunk_text ILIKE ?
+                    LIMIT 1
+                ");
+                $kStmt->execute(['%' . substr($cleanTopic, 0, 40) . '%']);
+                $kMatch = $kStmt->fetch(PDO::FETCH_ASSOC);
+                if ($kMatch) {
+                    return ['book' => $kMatch, 'error' => null];
+                }
+            } catch (Throwable $ke) {
+                error_log("resolveBookForStudyTool keyword search error: " . $ke->getMessage());
+            }
+        }
+
+        // 3. Fallback: prompt user with available textbooks cleanly
+        $booksStmt = $pdo->query("SELECT id, title, author FROM books WHERE is_active = true ORDER BY id ASC LIMIT 10");
+        $availBooks = $booksStmt ? ($booksStmt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [];
+
+        $itemLabel = ($toolType === 'flashcards') ? 'flashcards' : 'practice test';
+        $promptMsg = "Please specify which textbook you would like to generate {$itemLabel} for. " .
+                     (!empty($cleanTopic) ? "No curriculum passages directly matched the topic '{$cleanTopic}'. " : "") .
+                     "Available textbooks include: " . implode(', ', array_map(function($b) { return "\"{$b['title']}\" (ID: {$b['id']})"; }, array_slice($availBooks, 0, 4))) . ".";
+
+        return [
+            'book' => null,
+            'error' => [
+                'type' => $toolType,
+                'success' => false,
+                'message' => $promptMsg,
+                'topic' => $cleanTopic,
+                'available_books' => array_map(function($b) {
+                    return ['id' => (int)$b['id'], 'title' => $b['title'], 'author' => $b['author']];
+                }, $availBooks)
+            ]
+        ];
+    }
+
+    /**
+     * Task 4: Create Study Flashcards from book content grounded in pgvector passages with LLM generation
      */
     public function toolCreateFlashcards(PDO $pdo, array $args): array {
         $bookId = !empty($args['book_id']) ? intval($args['book_id']) : null;
-        if (!$bookId) {
-            throw new Exception("book_id is required for create_flashcards.");
-        }
         $topic = trim($args['topic'] ?? '');
         $count = min(15, max(1, intval($args['count'] ?? 6)));
 
-        $bStmt = $pdo->prepare("SELECT id, title, author FROM books WHERE id = ? LIMIT 1");
-        $bStmt->execute([$bookId]);
-        $book = $bStmt->fetch(PDO::FETCH_ASSOC);
-        if (!$book) {
-            throw new Exception("Book with ID {$bookId} not found.");
+        $resolved = $this->resolveBookForStudyTool($pdo, $bookId, $topic, 'flashcards');
+        if ($resolved['book'] === null) {
+            return $resolved['error'];
         }
 
+        $book = $resolved['book'];
+        $bookId = (int)$book['id'];
+
         $query = !empty($topic) ? $topic : "core concepts definitions key principles";
-        $chunks = $this->bookService->getGroundedChunks($bookId, $query, min(15, $count * 2));
+        $chunks = $this->bookService->getGroundedChunks($bookId, $query, min(15, $count * 3));
         if (empty($chunks)) {
             $cStmt = $pdo->prepare("SELECT id, chapter_title as chapter, chunk_text as text, printed_page, pdf_page 
                                     FROM book_chunks 
                                     WHERE book_id = ? 
+                                      AND (is_front_matter = false OR is_front_matter IS NULL)
                                     ORDER BY chunk_index ASC 
                                     LIMIT ?");
-            $cStmt->execute([$bookId, min(15, $count * 2)]);
+            $cStmt->execute([$bookId, min(15, $count * 3)]);
             $chunks = $cStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
         }
 
         if (empty($chunks)) {
-            throw new Exception("No text content found for book '{$book['title']}'.");
+            return [
+                'type' => 'flashcards',
+                'success' => false,
+                'message' => "No text content found for textbook '{$book['title']}'.",
+                'book_id' => $bookId,
+                'book_title' => $book['title']
+            ];
         }
 
+        // Build grounded passage context with citations
+        $passageContext = "";
+        foreach ($chunks as $i => $chunk) {
+            $idx = $i + 1;
+            $chapter = $chunk['chapter'] ?? $chunk['chapter_title'] ?? 'Section';
+            $page = !empty($chunk['printed_page']) ? "Page {$chunk['printed_page']}" : (!empty($chunk['pdf_page']) ? "PDF p.{$chunk['pdf_page']}" : "");
+            $citation = "{$book['title']} — {$chapter}" . ($page ? " ({$page})" : "");
+            $text = trim($chunk['text'] ?? $chunk['chunk_text'] ?? '');
+            $passageContext .= "--- PASSAGE {$idx} [Source: {$citation}] ---\n{$text}\n\n";
+        }
+
+        $topicLabel = !empty($topic) ? $topic : "Key Curated Concepts";
         $cards = [];
-        foreach ($chunks as $chunk) {
-            if (count($cards) >= $count) break;
-            $text = trim($chunk['text'] ?? '');
-            if (strlen($text) < 40) continue;
 
-            $source = ($chunk['chapter'] ?? 'Section') . (!empty($chunk['printed_page']) ? " (Page {$chunk['printed_page']})" : "");
+        // LLM generation with strict JSON schema
+        $systemPrompt = "You are an expert pedagogical curriculum designer for Verbose AI.\n" .
+            "Generate high-yield, engaging study flashcards strictly grounded in the provided textbook passages.\n\n" .
+            "Rules:\n" .
+            "1. Grounding: Every flashcard must be strictly derived from the provided passages. Do NOT invent facts.\n" .
+            "2. Front: A concise question, key concept, or term (e.g., 'What is virtue ethics?').\n" .
+            "3. Back: A clear, accurate definition or explanation answering the front.\n" .
+            "4. Source: The citation matching the passage citation provided.\n" .
+            "5. Output must be a valid JSON object matching this schema:\n" .
+            "{\n  \"flashcards\": [\n    {\"front\": \"string\", \"back\": \"string\", \"source\": \"string\"}\n  ]\n}\n" .
+            "Generate exactly {$count} flashcards.";
 
-            if (preg_match('/([A-Z][A-Za-z0-9\s\-_]{2,35})\s+(?:is|are|refers to|means|is defined as)\s+([^.!?\n]{15,200}[.!?])/i', $text, $m)) {
-                $term = trim($m[1]);
-                $def = trim($m[2]);
-                $cards[] = [
-                    'front' => "What is " . lcfirst($term) . "?",
-                    'back' => ucfirst($def),
-                    'source' => "{$book['title']} — {$source}"
-                ];
-                continue;
-            }
+        $userPrompt = "Textbook: {$book['title']}\n" .
+            "Topic: {$topicLabel}\n" .
+            "Target Count: {$count}\n\n" .
+            "Textbook Passages:\n{$passageContext}";
 
-            $sentences = preg_split('/(?<=[.?!])\s+/', $text);
-            foreach ($sentences as $s) {
-                $s = trim($s);
-                if (strlen($s) >= 40 && strlen($s) <= 220) {
-                    if (preg_match('/^([A-Z][A-Za-z\s]{2,30})\s+(can|must|should|is|are|has|have|includes|plays)\s+(.*)/i', $s, $sm)) {
-                        $cards[] = [
-                            'front' => "Explain the significance of " . strtolower(trim($sm[1])) . ".",
-                            'back' => $s,
-                            'source' => "{$book['title']} — {$source}"
-                        ];
-                        break;
+        try {
+            $llmRes = $this->aiService->generateStructuredJson($systemPrompt, $userPrompt);
+            if (!empty($llmRes)) {
+                $rawCards = $llmRes['flashcards'] ?? $llmRes['cards'] ?? (isset($llmRes[0]) ? $llmRes : []);
+                if (is_array($rawCards)) {
+                    foreach ($rawCards as $rc) {
+                        if (count($cards) >= $count) break;
+                        $front = trim($rc['front'] ?? $rc['question'] ?? $rc['prompt'] ?? '');
+                        $back = trim($rc['back'] ?? $rc['answer'] ?? $rc['definition'] ?? '');
+                        $source = trim($rc['source'] ?? $rc['citation'] ?? "{$book['title']}");
+                        if (!empty($front) && !empty($back)) {
+                            $cards[] = [
+                                'front' => $front,
+                                'back' => $back,
+                                'source' => $source
+                            ];
+                        }
                     }
                 }
             }
+        } catch (Throwable $e) {
+            error_log("toolCreateFlashcards LLM generation error: " . $e->getMessage());
         }
 
+        // Algorithmic fallback if LLM returned insufficient cards
         if (count($cards) < $count) {
             foreach ($chunks as $chunk) {
                 if (count($cards) >= $count) break;
-                $text = trim($chunk['text'] ?? '');
-                $sentences = preg_split('/(?<=[.?!])\s+/', $text);
-                $first = trim($sentences[0] ?? '');
-                $second = trim($sentences[1] ?? '');
-                $source = ($chunk['chapter'] ?? 'Section') . (!empty($chunk['printed_page']) ? " (Page {$chunk['printed_page']})" : "");
+                $text = trim($chunk['text'] ?? $chunk['chunk_text'] ?? '');
+                if (strlen($text) < 40) continue;
+                $source = ($chunk['chapter'] ?? $chunk['chapter_title'] ?? 'Section') . (!empty($chunk['printed_page']) ? " (Page {$chunk['printed_page']})" : "");
 
-                if (strlen($first) > 20) {
+                if (preg_match('/([A-Z][A-Za-z0-9\s\-_]{2,35})\s+(?:is|are|refers to|means|is defined as)\s+([^.!?\n]{15,200}[.!?])/i', $text, $m)) {
                     $cards[] = [
-                        'front' => "Core takeaway from " . ($chunk['chapter'] ?? 'the text') . ": " . (strlen($first) > 60 ? substr($first, 0, 60) . '...' : $first),
-                        'back' => $first . (strlen($second) > 10 ? ' ' . $second : ''),
+                        'front' => "What is " . lcfirst(trim($m[1])) . "?",
+                        'back' => ucfirst(trim($m[2])),
                         'source' => "{$book['title']} — {$source}"
                     ];
+                }
+            }
+
+            if (count($cards) < $count) {
+                foreach ($chunks as $chunk) {
+                    if (count($cards) >= $count) break;
+                    $text = trim($chunk['text'] ?? $chunk['chunk_text'] ?? '');
+                    $sentences = preg_split('/(?<=[.?!])\s+/', $text);
+                    $first = trim($sentences[0] ?? '');
+                    $second = trim($sentences[1] ?? '');
+                    $source = ($chunk['chapter'] ?? $chunk['chapter_title'] ?? 'Section') . (!empty($chunk['printed_page']) ? " (Page {$chunk['printed_page']})" : "");
+
+                    if (strlen($first) > 20) {
+                        $cards[] = [
+                            'front' => "Core takeaway from " . ($chunk['chapter'] ?? $chunk['chapter_title'] ?? 'the text') . ": " . (strlen($first) > 60 ? substr($first, 0, 60) . '...' : $first),
+                            'back' => $first . (strlen($second) > 10 ? ' ' . $second : ''),
+                            'source' => "{$book['title']} — {$source}"
+                        ];
+                    }
                 }
             }
         }
@@ -681,31 +840,29 @@ class MCPService {
             'success' => true,
             'book_id' => $bookId,
             'book_title' => $book['title'],
-            'topic' => $topic ?: 'Key Curated Concepts',
+            'topic' => $topicLabel,
             'count' => count($cards),
             'flashcards' => array_slice($cards, 0, $count)
         ];
     }
 
     /**
-     * Task 4: Create Practice Test Sheet from book content with answer key and explanations
+     * Task 4: Create Practice Test Sheet grounded in pgvector passages with LLM generation
      */
     public function toolCreateTest(PDO $pdo, array $args): array {
         $bookId = !empty($args['book_id']) ? intval($args['book_id']) : null;
-        if (!$bookId) {
-            throw new Exception("book_id is required for create_test.");
-        }
         $topic = trim($args['topic'] ?? '');
         $count = min(15, max(1, intval($args['count'] ?? 5)));
         $types = strtolower(trim($args['types'] ?? 'mixed'));
         $difficulty = strtolower(trim($args['difficulty'] ?? 'medium'));
 
-        $bStmt = $pdo->prepare("SELECT id, title, author FROM books WHERE id = ? LIMIT 1");
-        $bStmt->execute([$bookId]);
-        $book = $bStmt->fetch(PDO::FETCH_ASSOC);
-        if (!$book) {
-            throw new Exception("Book with ID {$bookId} not found.");
+        $resolved = $this->resolveBookForStudyTool($pdo, $bookId, $topic, 'test');
+        if ($resolved['book'] === null) {
+            return $resolved['error'];
         }
+
+        $book = $resolved['book'];
+        $bookId = (int)$book['id'];
 
         $query = !empty($topic) ? $topic : "principles concepts facts summary analysis";
         $chunks = $this->bookService->getGroundedChunks($bookId, $query, min(15, $count * 3));
@@ -713,6 +870,7 @@ class MCPService {
             $cStmt = $pdo->prepare("SELECT id, chapter_title as chapter, chunk_text as text, printed_page, pdf_page 
                                     FROM book_chunks 
                                     WHERE book_id = ? 
+                                      AND (is_front_matter = false OR is_front_matter IS NULL)
                                     ORDER BY chunk_index ASC 
                                     LIMIT ?");
             $cStmt->execute([$bookId, min(15, $count * 3)]);
@@ -720,96 +878,190 @@ class MCPService {
         }
 
         if (empty($chunks)) {
-            throw new Exception("No text content available to generate test for '{$book['title']}'.");
+            return [
+                'type' => 'test',
+                'success' => false,
+                'message' => "No text content available to generate test for '{$book['title']}'.",
+                'book_id' => $bookId,
+                'book_title' => $book['title']
+            ];
         }
 
+        // Build grounded passage context with citations
+        $passageContext = "";
+        foreach ($chunks as $i => $chunk) {
+            $idx = $i + 1;
+            $chapter = $chunk['chapter'] ?? $chunk['chapter_title'] ?? 'Section';
+            $page = !empty($chunk['printed_page']) ? "Page {$chunk['printed_page']}" : (!empty($chunk['pdf_page']) ? "PDF p.{$chunk['pdf_page']}" : "");
+            $citation = "{$book['title']} — {$chapter}" . ($page ? " ({$page})" : "");
+            $text = trim($chunk['text'] ?? $chunk['chunk_text'] ?? '');
+            $passageContext .= "--- PASSAGE {$idx} [Source: {$citation}] ---\n{$text}\n\n";
+        }
+
+        $topicLabel = !empty($topic) ? $topic : "Comprehensive Book Assessment";
         $questions = [];
-        $typePool = ($types === 'mixed') ? ['mcq', 'true_false', 'short'] : [$types];
 
-        foreach ($chunks as $idx => $chunk) {
-            if (count($questions) >= $count) break;
-            $text = trim($chunk['text'] ?? '');
-            if (strlen($text) < 40) continue;
+        // LLM generation with strict JSON schema
+        $systemPrompt = "You are an expert pedagogical exam creator for Verbose AI.\n" .
+            "Generate an interactive, rigorous practice test sheet strictly grounded in the provided textbook passages.\n\n" .
+            "Rules:\n" .
+            "1. Grounding: Every question and answer must be strictly derived from the provided passages.\n" .
+            "2. Question Types: '{$types}' (if mixed, include a balanced combination of mcq, true_false, and short).\n" .
+            "3. Difficulty: '{$difficulty}'.\n" .
+            "4. For MCQ: Exactly 4 options in an array. correct_answer matching one option. correct_index is integer index (0-3).\n" .
+            "5. For True/False: options is ['True', 'False']. correct_answer is 'True' or 'False'.\n" .
+            "6. For Short: options is empty array []. correct_answer is a concise model answer.\n" .
+            "7. Every question MUST have 'explanation' and 'citation'.\n" .
+            "8. Output must be a valid JSON object matching this schema:\n" .
+            "{\n  \"questions\": [\n    {\n      \"id\": 1,\n      \"type\": \"mcq\" | \"true_false\" | \"short\",\n      \"question\": \"string\",\n      \"options\": [\"string\"],\n      \"correct_answer\": \"string\",\n      \"correct_index\": 0,\n      \"explanation\": \"string\",\n      \"citation\": \"string\"\n    }\n  ]\n}\n" .
+            "Generate exactly {$count} questions.";
 
-            $source = ($chunk['chapter'] ?? 'Section') . (!empty($chunk['printed_page']) ? " (Page {$chunk['printed_page']})" : "");
-            $selectedType = $typePool[count($questions) % count($typePool)];
-            $qNum = count($questions) + 1;
+        $userPrompt = "Textbook: {$book['title']}\n" .
+            "Topic: {$topicLabel}\n" .
+            "Target Count: {$count}\n" .
+            "Types: {$types}\n" .
+            "Difficulty: {$difficulty}\n\n" .
+            "Textbook Passages:\n{$passageContext}";
 
-            $sentences = preg_split('/(?<=[.?!])\s+/', $text);
-            $keySentence = trim($sentences[0] ?? '');
-            if (strlen($keySentence) < 25 && isset($sentences[1])) {
-                $keySentence = trim($sentences[1]);
+        try {
+            $llmRes = $this->aiService->generateStructuredJson($systemPrompt, $userPrompt);
+            if (!empty($llmRes)) {
+                $rawQuestions = $llmRes['questions'] ?? (isset($llmRes[0]) ? $llmRes : []);
+                if (is_array($rawQuestions)) {
+                    foreach ($rawQuestions as $rq) {
+                        if (count($questions) >= $count) break;
+                        $qText = trim($rq['question'] ?? '');
+                        if (empty($qText)) continue;
+                        $qType = strtolower(trim($rq['type'] ?? 'mcq'));
+                        if (!in_array($qType, ['mcq', 'true_false', 'short'])) {
+                            $qType = !empty($rq['options']) ? 'mcq' : 'short';
+                        }
+                        $opts = is_array($rq['options'] ?? null) ? array_values($rq['options']) : [];
+                        $correctAns = trim($rq['correct_answer'] ?? '');
+                        $correctIdx = isset($rq['correct_index']) ? intval($rq['correct_index']) : null;
+                        if ($qType === 'mcq') {
+                            if (count($opts) < 2) continue;
+                            if ($correctIdx === null || !isset($opts[$correctIdx])) {
+                                $idx = array_search($correctAns, $opts);
+                                $correctIdx = ($idx !== false) ? $idx : 0;
+                            }
+                            $correctAns = $opts[$correctIdx];
+                        } elseif ($qType === 'true_false') {
+                            $opts = ['True', 'False'];
+                            $correctAns = (stripos($correctAns, 'true') !== false) ? 'True' : 'False';
+                        } else {
+                            $opts = [];
+                        }
+
+                        $explanation = trim($rq['explanation'] ?? "Grounded in {$book['title']}.");
+                        $citation = trim($rq['citation'] ?? "{$book['title']}");
+
+                        $questions[] = [
+                            'id' => count($questions) + 1,
+                            'type' => $qType,
+                            'question' => $qText,
+                            'options' => $opts,
+                            'correct_answer' => $correctAns,
+                            'correct_index' => $correctIdx,
+                            'explanation' => $explanation,
+                            'citation' => $citation
+                        ];
+                    }
+                }
             }
-            if (strlen($keySentence) < 20) continue;
+        } catch (Throwable $e) {
+            error_log("toolCreateTest LLM generation error: " . $e->getMessage());
+        }
 
-            if ($selectedType === 'true_false') {
-                $isTrue = ($qNum % 2 === 1);
-                $statement = $keySentence;
-                $explanation = "According to {$book['title']} ({$source}): \"{$keySentence}\"";
-                if (!$isTrue) {
-                    $falseStatement = preg_replace('/\b(is|are|can|has|have)\b/i', '$1 not', $statement, 1);
-                    if ($falseStatement === $statement) {
-                        $falseStatement = "It is never the case that " . lcfirst($statement);
+        // Algorithmic fallback if LLM returned insufficient questions
+        if (count($questions) < $count) {
+            $typePool = ($types === 'mixed') ? ['mcq', 'true_false', 'short'] : [$types];
+            foreach ($chunks as $chunk) {
+                if (count($questions) >= $count) break;
+                $text = trim($chunk['text'] ?? $chunk['chunk_text'] ?? '');
+                if (strlen($text) < 40) continue;
+
+                $source = ($chunk['chapter'] ?? $chunk['chapter_title'] ?? 'Section') . (!empty($chunk['printed_page']) ? " (Page {$chunk['printed_page']})" : "");
+                $selectedType = $typePool[count($questions) % count($typePool)];
+                $qNum = count($questions) + 1;
+
+                $sentences = preg_split('/(?<=[.?!])\s+/', $text);
+                $keySentence = trim($sentences[0] ?? '');
+                if (strlen($keySentence) < 25 && isset($sentences[1])) {
+                    $keySentence = trim($sentences[1]);
+                }
+                if (strlen($keySentence) < 20) continue;
+
+                if ($selectedType === 'true_false') {
+                    $isTrue = ($qNum % 2 === 1);
+                    $statement = $keySentence;
+                    $explanation = "According to {$book['title']} ({$source}): \"{$keySentence}\"";
+                    if (!$isTrue) {
+                        $falseStatement = preg_replace('/\b(is|are|can|has|have)\b/i', '$1 not', $statement, 1);
+                        if ($falseStatement === $statement) {
+                            $falseStatement = "It is never the case that " . lcfirst($statement);
+                        }
+                        $questions[] = [
+                            'id' => $qNum,
+                            'type' => 'true_false',
+                            'question' => $falseStatement,
+                            'options' => ['True', 'False'],
+                            'correct_answer' => 'False',
+                            'explanation' => "False. " . $explanation,
+                            'citation' => "{$book['title']} — {$source}"
+                        ];
+                    } else {
+                        $questions[] = [
+                            'id' => $qNum,
+                            'type' => 'true_false',
+                            'question' => $statement,
+                            'options' => ['True', 'False'],
+                            'correct_answer' => 'True',
+                            'explanation' => "True. " . $explanation,
+                            'citation' => "{$book['title']} — {$source}"
+                        ];
+                    }
+                } elseif ($selectedType === 'short') {
+                    $questionText = "According to {$source}, what is the key concept or takeaway discussed?";
+                    if (preg_match('/([A-Z][A-Za-z\s]{3,30})\s+(?:is|are|refers to|means)\s+([^.!?]+)/i', $keySentence, $km)) {
+                        $questionText = "According to the textbook, how is " . strtolower(trim($km[1])) . " described?";
                     }
                     $questions[] = [
                         'id' => $qNum,
-                        'type' => 'true_false',
-                        'question' => $falseStatement,
-                        'options' => ['True', 'False'],
-                        'correct_answer' => 'False',
-                        'explanation' => "False. " . $explanation,
+                        'type' => 'short',
+                        'question' => $questionText,
+                        'options' => [],
+                        'correct_answer' => $keySentence,
+                        'explanation' => "Grounded in {$book['title']}: \"{$keySentence}\"",
                         'citation' => "{$book['title']} — {$source}"
                     ];
-                } else {
+                } else { // mcq
+                    $correctOpt = $keySentence;
+                    $distractors = [
+                        "It operates independently without any grounding in standard curriculum principles.",
+                        "The inverse condition applies based on historical exception cases.",
+                        "No measurable correlation or structured relationship exists in the curriculum."
+                    ];
+                    $options = array_merge([$correctOpt], $distractors);
+                    shuffle($options);
+                    $correctIndex = array_search($correctOpt, $options);
+
+                    $promptQ = "Which statement accurately reflects the principles outlined in " . ($chunk['chapter'] ?? $chunk['chapter_title'] ?? 'the text') . "?";
+                    if (preg_match('/([A-Z][A-Za-z\s]{3,30})\s+(?:is|are|refers to|can be)\s+([^.!?]+)/i', $keySentence, $km)) {
+                        $promptQ = "Which of the following best characterizes " . strtolower(trim($km[1])) . "?";
+                    }
+
                     $questions[] = [
                         'id' => $qNum,
-                        'type' => 'true_false',
-                        'question' => $statement,
-                        'options' => ['True', 'False'],
-                        'correct_answer' => 'True',
-                        'explanation' => "True. " . $explanation,
+                        'type' => 'mcq',
+                        'question' => $promptQ,
+                        'options' => $options,
+                        'correct_answer' => $options[$correctIndex],
+                        'correct_index' => $correctIndex,
+                        'explanation' => "Verified in {$book['title']} ({$source}): \"{$keySentence}\"",
                         'citation' => "{$book['title']} — {$source}"
                     ];
                 }
-            } elseif ($selectedType === 'short') {
-                $questionText = "According to {$source}, what is the key concept or takeaway discussed?";
-                if (preg_match('/([A-Z][A-Za-z\s]{3,30})\s+(?:is|are|refers to|means)\s+([^.!?]+)/i', $keySentence, $km)) {
-                    $questionText = "According to the textbook, how is " . strtolower(trim($km[1])) . " described?";
-                }
-                $questions[] = [
-                    'id' => $qNum,
-                    'type' => 'short',
-                    'question' => $questionText,
-                    'correct_answer' => $keySentence,
-                    'explanation' => "Grounded in {$book['title']}: \"{$keySentence}\"",
-                    'citation' => "{$book['title']} — {$source}"
-                ];
-            } else { // mcq
-                $correctOpt = $keySentence;
-                $distractors = [
-                    "It operates independently without any grounding in standard principles.",
-                    "The inverse condition applies based on historical exception cases.",
-                    "No measurable correlation or structured relationship exists in the curriculum."
-                ];
-                $options = array_merge([$correctOpt], $distractors);
-                shuffle($options);
-                $correctIndex = array_search($correctOpt, $options);
-
-                $promptQ = "Which statement accurately reflects the principles outlined in " . ($chunk['chapter'] ?? 'the text') . "?";
-                if (preg_match('/([A-Z][A-Za-z\s]{3,30})\s+(?:is|are|refers to|can be)\s+([^.!?]+)/i', $keySentence, $km)) {
-                    $promptQ = "Which of the following best characterizes " . strtolower(trim($km[1])) . "?";
-                }
-
-                $questions[] = [
-                    'id' => $qNum,
-                    'type' => 'mcq',
-                    'question' => $promptQ,
-                    'options' => $options,
-                    'correct_answer' => $options[$correctIndex],
-                    'correct_index' => $correctIndex,
-                    'explanation' => "Verified in {$book['title']} ({$source}): \"{$keySentence}\"",
-                    'citation' => "{$book['title']} — {$source}"
-                ];
             }
         }
 
@@ -818,10 +1070,10 @@ class MCPService {
             'success' => true,
             'book_id' => $bookId,
             'book_title' => $book['title'],
-            'topic' => $topic ?: 'Comprehensive Book Examination',
+            'topic' => $topicLabel,
             'difficulty' => $difficulty,
             'count' => count($questions),
-            'questions' => $questions
+            'questions' => array_slice($questions, 0, $count)
         ];
     }
 
@@ -2071,6 +2323,17 @@ class MCPService {
 
         $all = array_merge($internal, $external);
 
+        // Ensure study tools create_flashcards and create_test are always guaranteed in the list
+        $studyTools = ['create_flashcards', 'create_test'];
+        $existingNames = array_map(function($t) { return $t['name'] ?? ''; }, $all);
+        foreach ($this->getToolDefinitions() as $coreTool) {
+            if (in_array($coreTool['name'] ?? '', $studyTools) && !in_array($coreTool['name'] ?? '', $existingNames)) {
+                $coreTool['source'] = 'internal';
+                $coreTool['server_name'] = 'Verbose AI Core';
+                $all[] = $coreTool;
+            }
+        }
+
         // If total tool count <= 20, return all
         if (count($all) <= 20) {
             return $all;
@@ -2102,14 +2365,18 @@ class MCPService {
      * Dispatch tool call to either internal tool or custom external MCP server.
      * Retries after refreshing tool cache if an unknown tool is encountered.
      */
-    public function dispatchTool(string $toolName, array $args = []): array {
+    public function dispatchTool(string $toolName, array $args = [], $activeBookId = null): array {
         $start = microtime(true);
+
+        if (in_array($toolName, ['create_flashcards', 'create_test']) && empty($args['book_id']) && !empty($activeBookId)) {
+            $args['book_id'] = (int)$activeBookId;
+        }
 
         // 1. Check if tool is internal
         $internalDefs = $this->getToolDefinitions();
         $internalNames = array_map(function($t) { return $t['name']; }, $internalDefs);
         if (in_array($toolName, $internalNames)) {
-            $result = $this->callTool($toolName, $args);
+            $result = $this->callTool($toolName, $args, $activeBookId);
             $durationMs = round((microtime(true) - $start) * 1000);
             return [
                 'success' => true,

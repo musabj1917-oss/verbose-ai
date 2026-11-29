@@ -621,7 +621,7 @@ if ($action === 'query' || $action === 'scan_image') {
             echo "data: " . json_encode(['token' => $token]) . "\n\n";
             @ob_flush();
             flush();
-        }, $scannedTranscription, $history, $tier);
+        }, $scannedTranscription, $history, $tier, null, $bookId);
 
         $finalProvider = $result['provider'] ?? AIService::getCustomModelName('', $tier, 'thinker');
         if (!empty($visionProvider)) {
@@ -650,7 +650,7 @@ if ($action === 'query' || $action === 'scan_image') {
     }
 
     // Role 2: Thinker - Standard Non-Streamed Grounded Discourse
-    $result = $aiService->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier);
+    $result = $aiService->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier, null, $bookId);
 
     $finalProvider = $result['provider'] ?? AIService::getCustomModelName('', $tier, 'thinker');
     if (!empty($visionProvider)) {

@@ -270,7 +270,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
      * Routes queries across the chosen cluster with anti-hallucination verification
      * and autonomous MCP tool-calling execution.
      */
-    public function generateGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null): array {
+    public function generateGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null, $bookId = null): array {
         $tier = self::normalizeTier($tier);
 
         if ($tools === null) {
@@ -279,7 +279,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             $tools = $mcp->getAllActiveTools($query);
         }
 
-        $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $tools);
+        $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $tools, $bookId);
         $userPrompt = "User Query: " . $query;
         if (!empty($scannedTranscription)) {
             $userPrompt .= "\n\n[Context Notice: A scanned photo/document was provided. Answer the query thoroughly using the scanned transcription and any book context.]";
@@ -297,21 +297,21 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tier === self::TIER_PRO) {
             if (!empty($this->groqApiKey)) {
                 $proGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $proGroqModels, 0.3, 1500, $tools);
+                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $proGroqModels, 0.3, 1500, $tools, $bookId);
                 if ($response['success']) {
                     return $wrapAnswer($response, 'groq');
                 }
             }
             if (!empty($this->openRouterApiKey)) {
                 $proOrModels = ['meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $proOrModels, 0.3, 1500, true, $tools);
+                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $proOrModels, 0.3, 1500, true, $tools, $bookId);
                 if ($response['success']) {
                     return $wrapAnswer($response, 'openrouter');
                 }
             }
             if (!empty($this->geminiApiKey)) {
                 $proGeminiModels = ['gemini-flash-lite-latest', 'gemini-3.8-flash'];
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $proGeminiModels, 0.3, 1500, $tools);
+                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $proGeminiModels, 0.3, 1500, $tools, $bookId);
                 if ($response['success']) {
                     return $wrapAnswer($response, 'gemini');
                 }
@@ -322,21 +322,21 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tier === self::TIER_MEDIUM) {
             if (!empty($this->groqApiKey)) {
                 $medGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $medGroqModels, 0.4, 1500, $tools);
+                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $medGroqModels, 0.4, 1500, $tools, $bookId);
                 if ($response['success']) {
                     return $wrapAnswer($response, 'groq');
                 }
             }
             if (!empty($this->geminiApiKey)) {
                 $medGeminiModels = ['gemini-flash-lite-latest', 'gemini-3.8-flash'];
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $medGeminiModels, 0.4, 1500, $tools);
+                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $medGeminiModels, 0.4, 1500, $tools, $bookId);
                 if ($response['success']) {
                     return $wrapAnswer($response, 'gemini');
                 }
             }
             if (!empty($this->openRouterApiKey)) {
                 $medOrModels = ['meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $medOrModels, 0.4, 1500, false, $tools);
+                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $medOrModels, 0.4, 1500, false, $tools, $bookId);
                 if ($response['success']) {
                     return $wrapAnswer($response, 'openrouter');
                 }
@@ -347,21 +347,21 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tier === self::TIER_LIGHT) {
             if (!empty($this->groqApiKey)) {
                 $lightGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b'];
-                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $lightGroqModels, 0.5, 1500, $tools);
+                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $lightGroqModels, 0.5, 1500, $tools, $bookId);
                 if ($response['success']) {
                     return $wrapAnswer($response, 'groq');
                 }
             }
             if (!empty($this->geminiApiKey)) {
                 $lightGeminiModels = ['gemini-flash-lite-latest', 'gemini-3.8-flash'];
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $lightGeminiModels, 0.5, 1500, $tools);
+                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $lightGeminiModels, 0.5, 1500, $tools, $bookId);
                 if ($response['success']) {
                     return $wrapAnswer($response, 'gemini');
                 }
             }
             if (!empty($this->openRouterApiKey)) {
                 $lightOrModels = ['meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $lightOrModels, 0.5, 1500, false, $tools);
+                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $lightOrModels, 0.5, 1500, false, $tools, $bookId);
                 if ($response['success']) {
                     return $wrapAnswer($response, 'openrouter');
                 }
@@ -382,7 +382,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
     /**
      * Real-time Token Streaming Grounded Answer across Clusters
      */
-    public function streamGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $onToken = null, $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null): array {
+    public function streamGroundedAnswer($query, $bookTitle, $citations, $mode = 'ask', $onToken = null, $scannedTranscription = null, $history = [], $tier = self::TIER_MEDIUM, ?array $tools = null, $bookId = null): array {
         $tier = self::normalizeTier($tier);
 
         if ($tools === null) {
@@ -391,7 +391,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             $tools = $mcp->getAllActiveTools($query);
         }
 
-        $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $tools);
+        $systemPrompt = $this->buildSystemPrompt($bookTitle, $citations, $mode, $scannedTranscription, $tier, $tools, $bookId);
         $userPrompt = "User Query: " . $query;
         if (!empty($scannedTranscription)) {
             $userPrompt .= "\n\n[Context Notice: A scanned photo/document was provided. Answer the query thoroughly using the scanned transcription and any book context.]";
@@ -401,7 +401,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tier === self::TIER_PRO) {
             if (!empty($this->openRouterApiKey)) {
                 $proOrModels = ['deepseek/deepseek-r1', 'meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proOrModels, $tools);
+                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proOrModels, $tools, $bookId);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -410,7 +410,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             }
             if (!empty($this->groqApiKey)) {
                 $proGroqModels = ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proGroqModels, $tools);
+                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $proGroqModels, $tools, $bookId);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -423,7 +423,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tier === self::TIER_MEDIUM) {
             if (!empty($this->groqApiKey)) {
                 $medGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medGroqModels, $tools);
+                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medGroqModels, $tools, $bookId);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -432,7 +432,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             }
             if (!empty($this->openRouterApiKey)) {
                 $medOrModels = ['meta-llama/llama-3.3-70b-instruct'];
-                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medOrModels, $tools);
+                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $medOrModels, $tools, $bookId);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -445,7 +445,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         if ($tier === self::TIER_LIGHT) {
             if (!empty($this->groqApiKey)) {
                 $lightGroqModels = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'allam-2-7b'];
-                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $lightGroqModels, $tools);
+                $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $lightGroqModels, $tools, $bookId);
                 if ($response['success']) {
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
                     $response['tier'] = $tier;
@@ -455,7 +455,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         }
 
         // Fallback: Non-streaming cascade
-        $fallback = $this->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier);
+        $fallback = $this->generateGroundedAnswer($query, $bookTitle, $citations, $mode, $scannedTranscription, $history, $tier, $tools, $bookId);
         if (is_callable($onToken) && !empty($fallback['answer'])) {
             $onToken($fallback['answer']);
         }
@@ -677,7 +677,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         return implode("\n\n---\n\n", $out);
     }
 
-    private function buildSystemPrompt($bookTitle, $citations, $mode = 'ask', $scannedTranscription = null, $tier = self::TIER_MEDIUM, array $tools = []) {
+    private function buildSystemPrompt($bookTitle, $citations, $mode = 'ask', $scannedTranscription = null, $tier = self::TIER_MEDIUM, array $tools = [], $bookId = null) {
         $scannedSection = "";
         if (!empty($scannedTranscription)) {
             $cleanTranscription = trim(preg_replace('/<think>.*?<\/think>\s*/s', '', $scannedTranscription));
@@ -734,6 +734,22 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                 "- Never simulate or fabricate the result of an action when a tool is available to perform it directly.";
         }
 
+        $studyToolsDirective = "";
+        if (!empty($bookTitle) && !empty($bookId)) {
+            $studyToolsDirective = "\n\n=== STUDY TOOLS MANDATORY DIRECTIVE ===\n" .
+                "- Active Textbook: \"{$bookTitle}\" (Book ID: {$bookId}).\n" .
+                "- When the user requests flashcards, a quiz, practice test, or comprehension questions (e.g. 'make flashcards', 'create a quiz', 'quiz me', 'make a test'), you MUST invoke the tool `create_flashcards` or `create_test` with book_id={$bookId}! Do NOT generate raw text flashcards/questions in your response without calling the tool.\n" .
+                "- Never ask the user to provide a book ID or title; use Book ID {$bookId} directly.";
+        } else {
+            $studyToolsDirective = "\n\n=== STUDY TOOLS MANDATORY DIRECTIVE ===\n" .
+                "- When the user asks to make flashcards, a quiz, or a test, you MUST invoke the tool `create_flashcards` or `create_test` with the requested topic (e.g. topic: \"Democracy\", \"Virtue Ethics\", or \"Photosynthesis\"). Do NOT generate raw text flashcards/questions without calling the tool.\n" .
+                "- The system will automatically select the best matching textbook volume in the library. Never refuse or ask the user for a book ID if none is attached.";
+        }
+
+        $bookContextLabel = !empty($bookTitle) 
+            ? ("Selected Book Context: \"{$bookTitle}\"" . (!empty($bookId) ? " (Book ID: {$bookId})" : ""))
+            : "";
+
         if (empty($bookTitle)) {
             if (!empty($scannedSection)) {
                 return "You are Verbose AI ({$clusterBadge} Cluster), an insightful literary, scientific, and analytical companion.
@@ -742,32 +758,32 @@ CORE PRINCIPLES:
 1. Grounding in Scanned Photo: Answer the user's questions or solve problems grounded directly in the optical transcription above, supplemented by broad conceptual understanding.
 2. Direct Answer: If the user query or scanned photo presents specific questions or exercises, answer them directly, thoroughly, and with intellectual clarity.
 3. Intellectual Rigor: Speak with eloquence and depth.
-4. Natural & Articulate: Keep your tone thoughtful, articulate, and engaging.{$mcpToolsHint}{$userIdentityHint}";
+4. Natural & Articulate: Keep your tone thoughtful, articulate, and engaging.{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}";
             }
 
             return "You are Verbose AI ({$clusterBadge} Cluster), an insightful, eloquent literary, scientific, and general intelligence companion.
 Engage the user with depth, historical context, and intellectual clarity.
 Answer questions directly, naturally, and with profound intellectual rigor across general knowledge, literature, science, coding, and writing.
-Keep your tone sophisticated, thoughtful, and articulate.{$mcpToolsHint}{$userIdentityHint}";
+Keep your tone sophisticated, thoughtful, and articulate.{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}";
         }
 
         if ($mode === 'quiz') {
             return "You are Verbose AI ({$clusterBadge} Cluster), an expert literary and comprehension tutor.
 You have access to passages from \"{$bookTitle}\" below.
 {$scannedSection}
-TASK: Generate a thought-provoking comprehension question that tests understanding of these passages, incorporating necessary context. Always cite the relevant chapter or section.{$mcpToolsHint}{$userIdentityHint}
+TASK: Generate a thought-provoking comprehension question that tests understanding of these passages, incorporating necessary context. Always cite the relevant chapter or section.{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}
 
 " . (!empty($contextText) ? "VERIFIED BOOK EXCERPTS:\n{$contextText}" : "");
         }
 
         return "You are Verbose AI ({$clusterBadge} Cluster), a versatile, comprehensive intellectual companion and reading assistant.
-Selected Book Context: \"{$bookTitle}\"
+{$bookContextLabel}
 {$scannedSection}
 GROUNDING & KNOWLEDGE GUIDELINES:
 1. Book Reference: When the user asks about \"{$bookTitle}\" or topics discussed in the excerpts below, utilize the excerpts and cite the printed page [Page X] or chapter where applicable.
 2. Comprehensive Knowledge (Not Confined to Book): You are NOT restricted to this book alone! You have full access to broader real-world knowledge, web search, writing tools, and conceptual reasoning. Never refuse to answer or say 'I could not find this in the textbook' when asked about external topics, web inquiries, drafting emails, or general questions.
 3. Category Integrity: When quoting definitions from the textbook, cite them faithfully without swapping categories.
-4. Factual Precision: Preserve numbered lists, exact steps, and specific definitions as stated in the textbook excerpts when discussing the book.{$mcpToolsHint}{$userIdentityHint}
+4. Factual Precision: Preserve numbered lists, exact steps, and specific definitions as stated in the textbook excerpts when discussing the book.{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}
 
 " . (!empty($contextText) ? "VERIFIED BOOK EXCERPTS:\n{$contextText}" : "");
     }
@@ -798,7 +814,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return $messages;
     }
 
-    private function callGroqModels($systemPrompt, $userPrompt, $history = [], array $models = ['qwen/qwen3.8-27b'], $temperature = 0.4, $maxTokens = 4096, array $tools = []) {
+    private function callGroqModels($systemPrompt, $userPrompt, $history = [], array $models = ['qwen/qwen3.8-27b'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null) {
         $url = "https://api.groq.com/openai/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -832,8 +848,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     foreach ($msg['tool_calls'] as $tc) {
                         $toolName = $tc['function']['name'] ?? '';
                         $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
                         try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
+                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
                             $executedCalls[] = $dispatchResult;
                             $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
                         } catch (Throwable $e) {
@@ -886,8 +903,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         }
                         require_once __DIR__ . '/MCPService.php';
                         $mcp = new MCPService();
+                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
                         try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
+                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
                             $executedCalls = [$dispatchResult];
                         } catch (Throwable $e) {
                             $executedCalls = [['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()]];
@@ -915,7 +933,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'error' => 'Groq inference failed'];
     }
 
-    private function callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['qwen/qwen3.8-27b'], array $tools = []) {
+    private function callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['qwen/qwen3.8-27b'], array $tools = [], $bookId = null) {
         $url = "https://api.groq.com/openai/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -954,8 +972,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     foreach ($toolCalls as $tc) {
                         $toolName = $tc['function']['name'] ?? '';
                         $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
                         try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
+                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
                             $executedCalls[] = $dispatchResult;
                             $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
                         } catch (Throwable $e) {
@@ -1004,7 +1023,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false];
     }
 
-    private function callOpenRouterModels($systemPrompt, $userPrompt, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, $includeReasoning = false, array $tools = []) {
+    private function callOpenRouterModels($systemPrompt, $userPrompt, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, $includeReasoning = false, array $tools = [], $bookId = null) {
         $url = "https://openrouter.ai/api/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -1045,8 +1064,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     foreach ($msg['tool_calls'] as $tc) {
                         $toolName = $tc['function']['name'] ?? '';
                         $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
                         try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
+                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
                             $executedCalls[] = $dispatchResult;
                             $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
                         } catch (Throwable $e) {
@@ -1105,7 +1125,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'error' => 'OpenRouter inference failed'];
     }
 
-    private function callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], array $tools = []) {
+    private function callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], array $tools = [], $bookId = null) {
         $url = "https://openrouter.ai/api/v1/chat/completions";
         $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
@@ -1146,8 +1166,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     foreach ($toolCalls as $tc) {
                         $toolName = $tc['function']['name'] ?? '';
                         $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                        $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
                         try {
-                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
+                            $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
                             $executedCalls[] = $dispatchResult;
                             $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
                         } catch (Throwable $e) {
@@ -1196,7 +1217,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false];
     }
 
-    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-2.5-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = []) {
+    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-2.5-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null) {
         $contents = [];
         if (!empty($history) && is_array($history)) {
             $recent = array_slice($history, -10);
@@ -1257,8 +1278,9 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     $mcp = new MCPService();
                     $executedCalls = [];
 
+                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
                     try {
-                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs);
+                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
                         $executedCalls[] = $dispatchResult;
                         $toolResultData = $dispatchResult['result'];
                     } catch (Throwable $e) {
@@ -1519,5 +1541,150 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         }
 
         return implode("\n\n", $parts);
+    }
+
+    /**
+     * Sanitizes and prepares tool arguments before dispatching.
+     * Injects the active book ID if the tool accepts book_id and it is missing or not in DB.
+     */
+    public function prepareToolArgs(string $toolName, array $toolArgs, $activeBookId = null): array {
+        if (!empty($activeBookId)) {
+            $bookTools = ['create_flashcards', 'create_test', 'inspect_book_chunks', 'search_passages', 'ask_book', 'get_book'];
+            if (in_array($toolName, $bookTools)) {
+                $needsInjection = false;
+                if (empty($toolArgs['book_id'])) {
+                    $needsInjection = true;
+                } else {
+                    require_once __DIR__ . '/Database.php';
+                    $pdo = Database::getConnection();
+                    if ($pdo) {
+                        $stmt = $pdo->prepare("SELECT id FROM books WHERE id = ? LIMIT 1");
+                        $stmt->execute([intval($toolArgs['book_id'])]);
+                        if (!$stmt->fetch()) {
+                            $needsInjection = true;
+                        }
+                    }
+                }
+                if ($needsInjection) {
+                    $toolArgs['book_id'] = intval($activeBookId);
+                }
+            }
+        }
+        return $toolArgs;
+    }
+
+    /**
+     * Generates structured JSON output from an LLM call across Groq, OpenRouter, and Gemini.
+     * Used for pedagogical study tools (flashcards, tests) grounded in textbook excerpts.
+     */
+    public function generateStructuredJson(string $systemPrompt, string $userPrompt, array $preferredModels = []): ?array {
+        $messages = [
+            ['role' => 'system', 'content' => $systemPrompt],
+            ['role' => 'user', 'content' => $userPrompt]
+        ];
+
+        // 1. Groq fast LPUs (Qwen 2.5 72B / Llama 3.3 70B / OSS 20B)
+        if (!empty($this->groqApiKey)) {
+            $groqModels = !empty($preferredModels) ? $preferredModels : ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
+            foreach ($groqModels as $model) {
+                $payload = [
+                    'model' => $model,
+                    'temperature' => 0.2,
+                    'max_tokens' => 3500,
+                    'messages' => $messages,
+                    'response_format' => ['type' => 'json_object']
+                ];
+                $headers = [
+                    'Content-Type: application/json',
+                    'Authorization: Bearer ' . $this->groqApiKey
+                ];
+                $res = $this->httpPost("https://api.groq.com/openai/v1/chat/completions", $payload, $headers);
+                if ($res['success'] && !empty($res['data']['choices'][0]['message']['content'])) {
+                    $raw = trim($res['data']['choices'][0]['message']['content']);
+                    $parsed = $this->parseJsonFromLlmResponse($raw);
+                    if ($parsed !== null) return $parsed;
+                }
+            }
+        }
+
+        // 2. OpenRouter (Llama 3.3 70B)
+        if (!empty($this->openRouterApiKey)) {
+            $orModels = ['meta-llama/llama-3.3-70b-instruct'];
+            foreach ($orModels as $model) {
+                $payload = [
+                    'model' => $model,
+                    'temperature' => 0.2,
+                    'max_tokens' => 3500,
+                    'messages' => $messages,
+                    'response_format' => ['type' => 'json_object']
+                ];
+                $headers = [
+                    'Content-Type: application/json',
+                    'Authorization: Bearer ' . $this->openRouterApiKey,
+                    'HTTP-Referer: https://verboseai.vercel.app',
+                    'X-Title: Verbose AI'
+                ];
+                $res = $this->httpPost("https://openrouter.ai/api/v1/chat/completions", $payload, $headers);
+                if ($res['success'] && !empty($res['data']['choices'][0]['message']['content'])) {
+                    $raw = trim($res['data']['choices'][0]['message']['content']);
+                    $parsed = $this->parseJsonFromLlmResponse($raw);
+                    if ($parsed !== null) return $parsed;
+                }
+            }
+        }
+
+        // 3. Gemini models
+        if (!empty($this->geminiApiKey)) {
+            $geminiModels = ['gemini-flash-lite-latest', 'gemini-2.5-flash'];
+            foreach ($geminiModels as $model) {
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($this->geminiApiKey);
+                $payload = [
+                    'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
+                    'contents' => [
+                        ['role' => 'user', 'parts' => [['text' => $userPrompt]]]
+                    ],
+                    'generationConfig' => [
+                        'temperature' => 0.2,
+                        'maxOutputTokens' => 3500,
+                        'responseMimeType' => 'application/json'
+                    ]
+                ];
+                $res = $this->httpPost($url, $payload, ['Content-Type: application/json']);
+                if ($res['success']) {
+                    $raw = $res['data']['candidates'][0]['content']['parts'][0]['text'] ?? '';
+                    $parsed = $this->parseJsonFromLlmResponse(trim($raw));
+                    if ($parsed !== null) return $parsed;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function parseJsonFromLlmResponse(string $raw): ?array {
+        $clean = preg_replace('/^```(?:json)?\s*/i', '', $raw);
+        $clean = preg_replace('/\s*```$/', '', $clean);
+        $clean = trim($clean);
+
+        $decoded = json_decode($clean, true);
+        if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+            return $decoded;
+        }
+
+        if (preg_match('/\{[\s\S]*\}/', $clean, $m)) {
+            $sub = json_decode($m[0], true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($sub)) {
+                return $sub;
+            }
+        }
+
+        if (preg_match('/\[[\s\S]*\]/', $clean, $m)) {
+            $sub = json_decode($m[0], true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($sub)) {
+                return $sub;
+            }
+        }
+
+        return null;
     }
 }
