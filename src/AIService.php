@@ -717,6 +717,15 @@ class AIService {
      * Strictly processes photo uploads only (rejects video).
      * Enforces 720p maximum resolution for standard users; full resolution for unlimited users.
      */
+    private static function briefVisionError($res): string {
+        $code = $res['http_code'] ?? ($res['status'] ?? '');
+        $err = $res['error'] ?? ($res['data']['error']['message'] ?? ($res['data']['error'] ?? ''));
+        if (is_array($err)) { $err = json_encode($err); }
+        $out = trim(($code !== '' ? 'HTTP ' . $code . ' ' : '') . (string)$err);
+        if ($out === '') { $out = 'empty response'; }
+        return mb_substr($out, 0, 140);
+    }
+
     public function analyzePhoto($imageDataUrl, $userPrompt = '', $tier = self::TIER_MEDIUM, $isUnlimited = false, $bookTitle = null, $citations = []): array {
         $tier = self::normalizeTier($tier);
 
@@ -765,26 +774,27 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             $query .= " (Document context: {$bookTitle})";
         }
 
-        // Configure models based on tier
+        // Configure models based on tier (IDs verified against OpenRouter's live model list)
+        $attempts = [];
         if ($tier === self::TIER_PRO) {
-            // Pro Vision: OpenRouter frontier VL models, then Gemini Pro
             $orModels = [
-                'qwen/qwen-2.5-vl-72b-instruct:free',
-                'meta-llama/llama-3.2-11b-vision-instruct'
+                'qwen/qwen3-vl-235b-a22b-instruct',
+                'qwen/qwen2.5-vl-72b-instruct',
+                'google/gemma-4-31b-it:free'
             ];
             $geminiModels = ['gemini-2.5-pro', 'gemini-2.5-flash'];
         } elseif ($tier === self::TIER_MEDIUM) {
-            // Medium Vision: Llama 3.2 11B Vision, Gemini 2.5 Flash
             $orModels = [
-                'meta-llama/llama-3.2-11b-vision-instruct'
+                'qwen/qwen3-vl-8b-instruct',
+                'google/gemma-4-31b-it:free'
             ];
-            $geminiModels = ['gemini-2.5-flash', 'gemini-flash-latest'];
+            $geminiModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
         } else {
-            // Light Vision: Llama 3.2 11B Vision, Gemini Flash Lite
             $orModels = [
-                'meta-llama/llama-3.2-11b-vision-instruct'
+                'google/gemma-4-31b-it:free',
+                'nvidia/nemotron-3.5-super-vl:free'
             ];
-            $geminiModels = ['gemini-flash-lite-latest', 'gemini-2.5-flash'];
+            $geminiModels = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
         }
 
         // 1. Try OpenRouter Vision
@@ -814,6 +824,9 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                     'X-Title: Verbose AI Vision'
                 ];
                 $res = $this->httpPost($url, $payload, $headers);
+                if (empty($res['success']) || !isset($res['data']['choices'][0]['message'])) {
+                    $attempts[] = 'OpenRouter ' . $model . ': ' . self::briefVisionError($res);
+                }
                 if ($res['success'] && isset($res['data']['choices'][0]['message'])) {
                     $msg = $res['data']['choices'][0]['message'];
                     $content = trim($msg['content'] ?? '');
@@ -862,6 +875,9 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                     ]
                 ];
                 $res = $this->httpPost($url, $payload, ['Content-Type: application/json']);
+                if (empty($res['success']) || empty($res['answer'])) {
+                    $attempts[] = 'Gemini ' . $gmod . ': ' . self::briefVisionError($res);
+                }
                 if ($res['success'] && !empty($res['answer'])) {
                     return [
                         'success' => true,
@@ -876,13 +892,14 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             }
         }
 
+        error_log('[vision] all models failed: ' . implode(' | ', $attempts));
         return [
             'success' => false,
             'transcription' => '',
             'answer' => '',
             'tier' => $tier,
             'provider' => self::getCustomModelName('', $tier, 'vision'),
-            'error' => 'Photo analysis models currently unavailable.'
+            'error' => 'Photo analysis failed: ' . (empty($attempts) ? 'no vision API key is configured' : implode(' | ', array_slice($attempts, 0, 5)))
         ];
     }
 

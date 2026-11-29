@@ -653,6 +653,25 @@ if ($action === 'query' || $action === 'scan_image') {
         $scannedTranscription = trim($visionResult['transcription'] ?? $visionResult['answer'] ?? '');
         $visionProvider = $visionResult['provider'] ?? AIService::getCustomModelName('', $tier, 'vision');
 
+        if ($scannedTranscription === '') {
+            $visionFailMsg = "I couldn't read the photo. " . ($visionResult['error'] ?? 'Photo analysis models are currently unavailable.') . ' Please try again or send a clearer photo.';
+            error_log('[chat] vision failed: ' . ($visionResult['error'] ?? 'unknown'));
+            if ($stream) {
+                header('Content-Type: text/event-stream; charset=utf-8');
+                header('Cache-Control: no-cache, no-transform');
+                while (ob_get_level() > 0) {
+                    ob_end_flush();
+                }
+                echo "data: " . json_encode(['token' => $visionFailMsg]) . "\n\n";
+                echo "data: " . json_encode(['done' => true, 'answer' => $visionFailMsg, 'provider' => 'Verbose Vision (unavailable)', 'vision_provider' => null, 'citations' => [], 'tool_calls' => [], 'has_image' => true, 'tier' => $tier]) . "\n\n";
+                @ob_flush();
+                flush();
+                exit;
+            }
+            echo json_encode(['success' => false, 'error' => $visionFailMsg, 'answer' => $visionFailMsg, 'provider' => 'Verbose Vision (unavailable)', 'citations' => [], 'tool_calls' => [], 'has_image' => true, 'tier' => $tier]);
+            exit;
+        }
+
         // Prepend optical transcription to citations tray for UI inspection
         if (!empty($scannedTranscription)) {
             $cleanTranscription = trim(preg_replace('/<think>.*?<\/think>\s*/s', '', $scannedTranscription));
