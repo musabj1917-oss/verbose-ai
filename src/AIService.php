@@ -60,10 +60,10 @@ class AIService {
             [
                 'step' => 3,
                 'provider' => 'gemini',
-                'models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash'],
+                'models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
                 'temperature' => 0.3,
                 'max_tokens' => 6000,
-                'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash']
+                'stream_models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash']
             ]
         ],
         self::TIER_MEDIUM => [
@@ -78,10 +78,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'gemini',
-                'models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash'],
+                'models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
                 'temperature' => 0.4,
                 'max_tokens' => 4096,
-                'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash']
+                'stream_models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash']
             ],
             [
                 'step' => 3,
@@ -104,10 +104,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'gemini',
-                'models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash'],
+                'models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
                 'temperature' => 0.5,
                 'max_tokens' => 4096,
-                'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.8-flash']
+                'stream_models' => ['gemini-3.5-flash-lite', 'gemini-3.8-flash']
             ],
             [
                 'step' => 3,
@@ -637,7 +637,7 @@ class AIService {
                 }
             }
             if (empty($summaryText) && !empty($ai->geminiApiKey)) {
-                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" . urlencode($ai->geminiApiKey);
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" . urlencode($ai->geminiApiKey);
                 $res = $ai->httpPost($url, [
                     'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
                     'contents' => [['role' => 'user', 'parts' => [['text' => $userPrompt]]]]
@@ -806,19 +806,19 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                 'qwen/qwen2.5-vl-72b-instruct',
                 'google/gemma-4-31b-it:free'
             ];
-            $geminiModels = ['gemini-2.5-pro', 'gemini-2.5-flash'];
+            $geminiModels = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
         } elseif ($tier === self::TIER_MEDIUM) {
             $orModels = [
                 'qwen/qwen3-vl-8b-instruct',
                 'google/gemma-4-31b-it:free'
             ];
-            $geminiModels = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+            $geminiModels = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
         } else {
             $orModels = [
                 'google/gemma-4-31b-it:free',
                 'nvidia/nemotron-3.5-super-vl:free'
             ];
-            $geminiModels = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+            $geminiModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
         }
 
         // 1. Try OpenRouter Vision
@@ -2333,7 +2333,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'attempts' => $attempts];
     }
 
-    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-flash-lite-latest', 'gemini-3.8-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
+    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $contents = [];
         if (!empty($history) && is_array($history)) {
             $recent = array_slice($history, -10);
@@ -2989,7 +2989,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
 
         // 3. Gemini models
         if (!empty($this->geminiApiKey)) {
-            $geminiModels = ['gemini-flash-lite-latest', 'gemini-2.5-flash'];
+            $geminiModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
             foreach ($geminiModels as $model) {
                 $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($this->geminiApiKey);
                 $payload = [
