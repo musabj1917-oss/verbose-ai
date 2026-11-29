@@ -1,7 +1,7 @@
 <?php
 /**
  * Verbose AI - Administrative Console & Document Ingestion Studio
- * Brutalist Monochromatic Edition with pgvector Embeddings & Chunk Inspector
+ * Clean Responsive Edition with Lakebase Postgres & Telemetry Suite
  */
 
 require_once __DIR__ . '/../src/AuthService.php';
@@ -16,7 +16,7 @@ if (!$verifiedUser) {
 
 if (!AuthService::isAdmin($verifiedUser)) {
     http_response_code(403);
-    echo "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>403 Forbidden - Verbose AI</title><style>body{background:#000;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;box-sizing:border-box;}div{text-align:center;max-width:480px;border:1px solid #333;padding:40px 24px;border-radius:6px;background:#0d0d0d;}h1{font-size:20px;font-weight:700;margin:0 0 12px 0;letter-spacing:-0.02em;color:#ff4444;}p{color:#888;font-size:13px;line-height:1.6;margin:0 0 24px 0;}a{display:inline-block;padding:8px 16px;background:#fff;color:#000;text-decoration:none;font-size:12px;font-weight:600;border-radius:4px;}</style></head><body><div><h1>[403] ACCESS DENIED</h1><p>Account <strong>" . htmlspecialchars($verifiedUser) . "</strong> is not authorized to access the Verbose AI administrative panel. Only designated administrator emails (ADMIN_EMAILS) are permitted.</p><a href='/'>Return to Verbose AI</a></div></body></html>";
+    echo "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>403 Forbidden - Verbose AI</title><style>body{background:#09090b;color:#e4e4e7;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;display:flex;align-items:center;justify-content:center;min-height:100dvh;margin:0;padding:20px;box-sizing:border-box;}div{text-align:center;max-width:480px;border:1px solid #27272a;padding:40px 24px;border-radius:8px;background:#121216;}h1{font-size:20px;font-weight:700;margin:0 0 12px 0;letter-spacing:-0.02em;color:#f87171;}p{color:#a1a1aa;font-size:14px;line-height:1.6;margin:0 0 24px 0;}a{display:inline-block;padding:10px 18px;background:#ffffff;color:#000000;text-decoration:none;font-size:13px;font-weight:600;border-radius:6px;}</style></head><body><div><h1>[403] ACCESS DENIED</h1><p>Account <strong>" . htmlspecialchars($verifiedUser) . "</strong> is not authorized to access the Verbose AI administrative panel. Only designated administrator emails (ADMIN_EMAILS) are permitted.</p><a href='/'>Return to Verbose AI</a></div></body></html>";
     exit;
 }
 
@@ -57,58 +57,146 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
+    /* =========================================================================
+       1. Design System & CSS Variables
+       ========================================================================= */
     :root {
-      --admin-bg: #070707;
-      --admin-card-bg: #0d0d0d;
-      --admin-hover-bg: #141414;
-      --admin-border: #1f1f1f;
-      --admin-border-subtle: #171717;
-      --admin-border-strong: #333333;
+      /* Surface Colors (3 distinct levels) */
+      --surface-bg: #09090b;        /* Page backdrop */
+      --surface-card: #121216;      /* Cards, panels, modal boxes */
+      --surface-elevated: #1a1a22;  /* Sub-cards, inputs, table headers, elevated rows */
+      --surface-hover: #22222d;     /* Row/button hover states */
+
+      /* Border Hierarchy */
+      --border-subtle: #202028;     /* Inner dividers */
+      --border-default: #2d2d3a;    /* Container & card borders */
+      --border-strong: #424254;     /* Active borders, search, modal headers */
+
+      /* Text Colors (strict 5-color palette, WCAG AA compliant) */
+      --text-pure: #ffffff;         /* Headings, active values, high contrast */
+      --text-main: #e4e4e7;         /* Primary body copy (11.5:1 ratio on bg) */
+      --text-muted: #a1a1aa;        /* Secondary descriptions & labels (5.4:1 ratio) */
+      --text-dim: #71717a;          /* Tertiary metadata, timestamps */
+
+      /* Semantic Accents */
+      --color-accent: #38bdf8;      /* Primary interactive accent */
+      --color-accent-subtle: rgba(56, 189, 248, 0.12);
+      --color-danger: #f87171;      /* Errors, deletes, 429 warnings */
+      --color-danger-subtle: rgba(248, 113, 113, 0.12);
+      --color-success: #34d399;     /* Online, verified, success */
+      --color-success-subtle: rgba(52, 211, 153, 0.12);
+      --color-warning: #fbbf24;     /* Warning, pending */
+
+      /* Typography */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      /* Spacing Scale (4, 8, 12, 16, 24, 32px) */
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
+      --space-8: 32px;
+
+      /* Radii */
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --radius-full: 9999px;
+
+      /* Focus Ring */
+      --focus-ring: 0 0 0 2px var(--color-accent);
+    }
+
+    /* =========================================================================
+       2. Global Resets & Scrolling Model (Single Container)
+       ========================================================================= */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      color-scheme: dark;
+      background-color: var(--surface-bg);
+      -webkit-text-size-adjust: 100%;
     }
 
     body.admin-body {
-      background-color: var(--admin-bg);
+      background-color: var(--surface-bg);
       color: var(--text-main);
       font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.5;
       min-height: 100vh;
-      overflow-x: hidden;
+      min-height: 100dvh;
       margin: 0;
       padding: 0;
+      /* Remove overflow-x:hidden to avoid trapping page scroll or clipping */
     }
 
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button, input, textarea, select {
+      font-family: inherit;
+      font-size: inherit;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+
+    /* Primary Page Layout */
     .admin-layout {
-      max-width: 1200px;
+      width: 100%;
+      max-width: 1280px;
       margin: 0 auto;
-      padding: 24px 24px 96px 24px;
+      padding: var(--space-4);
       display: flex;
       flex-direction: column;
-      gap: 28px;
+      gap: var(--space-6);
+      /* No overflow:hidden to avoid content clipping */
     }
 
-    /* Top Administrative Masthead */
+    @media (min-width: 768px) {
+      .admin-layout {
+        padding: var(--space-6) var(--space-6) 80px var(--space-6);
+      }
+    }
+
+    /* =========================================================================
+       3. Masthead Header
+       ========================================================================= */
     .admin-masthead {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 16px 20px;
-      background: var(--admin-card-bg);
-      border: 1px solid var(--admin-border);
+      padding: var(--space-4) var(--space-5);
+      background: var(--surface-card);
+      border: 1px solid var(--border-default);
       border-radius: var(--radius-md);
+      gap: var(--space-4);
+      flex-wrap: wrap;
     }
 
     .admin-brand-group {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: var(--space-3);
     }
 
     .admin-logo-mark {
-      width: 28px;
-      height: 28px;
+      width: 32px;
+      height: 32px;
       filter: invert(1);
+      flex-shrink: 0;
     }
 
     .admin-brand-titles {
@@ -119,283 +207,312 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
 
     .admin-sys-title {
       font-family: var(--font-mono);
-      font-size: 0.72rem;
-      letter-spacing: 0.12em;
+      font-size: 13px;
+      letter-spacing: 0.08em;
       text-transform: uppercase;
-      color: #ffffff;
+      color: var(--text-pure);
       font-weight: 600;
     }
 
     .admin-sys-subtitle {
-      font-family: var(--font-serif);
-      font-size: 0.95rem;
-      font-style: italic;
+      font-size: 13px;
       color: var(--text-muted);
     }
 
     .admin-masthead-controls {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: var(--space-2);
+      flex-wrap: wrap;
     }
 
     .admin-status-indicator {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: var(--space-2);
       padding: 6px 12px;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid var(--admin-border);
-      border-radius: 9999px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-full);
       font-family: var(--font-mono);
-      font-size: 0.68rem;
+      font-size: 12px;
       color: var(--text-muted);
     }
 
     .status-pulse-dot {
-      width: 6px;
-      height: 6px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
-      background: #ffffff;
-      box-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+      background: var(--color-success);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
       animation: adminPulse 2s infinite ease-in-out;
     }
 
     @keyframes adminPulse {
-      0%, 100% { opacity: 0.35; transform: scale(0.9); }
+      0%, 100% { opacity: 0.4; transform: scale(0.9); }
       50% { opacity: 1; transform: scale(1.15); }
     }
 
+    /* Buttons */
+    .btn,
     .btn-admin-action {
-      background: transparent;
-      border: 1px solid var(--admin-border);
-      color: var(--text-main);
-      padding: 7px 14px;
+      min-height: 40px;
+      padding: 8px 14px;
       border-radius: var(--radius-sm);
-      font-size: 0.76rem;
       font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-default);
+      color: var(--text-pure);
+      cursor: pointer;
       text-decoration: none;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .btn:hover,
+    .btn-admin-action:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: var(--text-pure);
+    }
+
+    .btn-primary {
+      background: var(--text-pure);
+      color: #000000;
+      border-color: var(--text-pure);
+      font-weight: 600;
+    }
+
+    .btn-primary:hover {
+      background: #f4f4f5;
+      color: #000000;
+      border-color: #ffffff;
+    }
+
+    .btn-danger,
+    .btn-row-delete:hover {
+      border-color: var(--color-danger);
+      color: var(--color-danger);
+    }
+
+    .btn-danger:hover {
+      background: var(--color-danger-subtle);
+    }
+
+    .btn-row-action {
+      min-height: 34px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-default);
+      color: var(--text-main);
+      cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 6px;
       transition: all 0.15s ease;
-      cursor: pointer;
+      white-space: nowrap;
     }
 
-    .btn-admin-action:hover {
-      background: var(--admin-hover-bg);
-      border-color: #ffffff;
-      color: #ffffff;
+    .btn-row-action:hover {
+      background: var(--surface-hover);
+      border-color: var(--text-pure);
+      color: var(--text-pure);
     }
 
-    /* KPI Metrics Ribbon */
+    /* Badges */
+    .badge,
+    .badge-chunk-stat {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .badge-accent,
+    .badge-vector-active {
+      background: var(--color-accent-subtle);
+      border-color: rgba(56, 189, 248, 0.3);
+      color: var(--color-accent);
+    }
+
+    .badge-success {
+      background: var(--color-success-subtle);
+      border-color: rgba(52, 211, 153, 0.3);
+      color: var(--color-success);
+    }
+
+    .badge-danger {
+      background: var(--color-danger-subtle);
+      border-color: rgba(248, 113, 113, 0.3);
+      color: var(--color-danger);
+    }
+
+    /* =========================================================================
+       4. KPI Metrics Ribbon
+       ========================================================================= */
     .admin-kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-      gap: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: var(--space-4);
     }
 
+    @media (max-width: 480px) {
+      .admin-kpi-grid {
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: var(--space-3);
+      }
+    }
+
+    .stat,
     .admin-kpi-card {
-      background: var(--admin-card-bg);
-      border: 1px solid var(--admin-border);
+      background: var(--surface-card);
+      border: 1px solid var(--border-default);
       border-radius: var(--radius-md);
-      padding: 20px 22px;
+      padding: var(--space-4) var(--space-5);
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      position: relative;
-      overflow: hidden;
+      gap: var(--space-2);
       transition: border-color 0.15s ease;
     }
 
+    .stat:hover,
     .admin-kpi-card:hover {
-      border-color: var(--admin-border-strong);
+      border-color: var(--border-strong);
     }
 
+    .stat-label,
     .admin-kpi-label {
       font-family: var(--font-mono);
-      font-size: 0.68rem;
+      font-size: 12px;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--text-dim);
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
 
+    .stat-value,
     .admin-kpi-value {
       font-family: var(--font-mono);
-      font-size: 1.85rem;
+      font-size: 1.75rem;
       font-weight: 600;
-      color: #ffffff;
+      color: var(--text-pure);
       letter-spacing: -0.02em;
+      line-height: 1.2;
     }
 
+    .stat-sub,
     .admin-kpi-sub {
-      font-size: 0.72rem;
+      font-size: 13px;
       color: var(--text-muted);
       line-height: 1.4;
     }
 
-    .progress-track {
-      width: 100%;
-      height: 4px;
-      background: rgba(255, 255, 255, 0.08);
-      border-radius: 2px;
-      overflow: hidden;
-      margin-top: 4px;
-    }
-
-    .progress-fill {
-      height: 100%;
-      background: #ffffff;
-      border-radius: 2px;
-      transition: width 0.3s ease;
-    }
-
-    /* AI Overview & Usage Dashboard Specific Styles */
+    .progress-track,
     .quota-track {
       width: 100%;
       height: 6px;
-      background: #18181b;
-      border: 1px solid #27272a;
-      border-radius: 3px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-full);
       overflow: hidden;
       margin-top: 6px;
     }
+
+    .progress-fill,
     .quota-bar {
       height: 100%;
-      background: #ffffff;
-      border-radius: 3px;
+      background: var(--color-accent);
+      border-radius: var(--radius-full);
       transition: width 0.3s ease;
     }
-    .quota-bar.warning { background: #f59e0b; }
-    .quota-bar.danger { background: #ef4444; }
 
-    .waterfall-tier-card {
-      background: var(--admin-card-bg);
-      border: 1px solid var(--admin-border);
-      border-radius: var(--radius-md);
-      padding: 16px 18px;
-      margin-bottom: 14px;
-    }
-    .waterfall-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .waterfall-chain-flow {
-      display: flex;
-      align-items: stretch;
-      gap: 10px;
-      overflow-x: auto;
-      padding-bottom: 6px;
-    }
-    .waterfall-step-card {
-      flex: 1 1 200px;
-      min-width: 190px;
-      background: #0d0d12;
-      border: 1px solid var(--admin-border);
-      border-radius: var(--radius-sm);
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      position: relative;
-    }
-    .waterfall-step-card.active-step {
-      border-color: #38bdf8;
-      box-shadow: 0 0 12px rgba(56, 189, 248, 0.15);
-    }
-    .waterfall-step-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-family: var(--font-mono);
-      font-size: 0.68rem;
-    }
-    .waterfall-arrow {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #52525b;
-      font-size: 1.1rem;
-      flex-shrink: 0;
-      padding: 0 2px;
-    }
+    .quota-bar.warning { background: var(--color-warning); }
+    .quota-bar.danger { background: var(--color-danger); }
 
-    .funnel-container {
-      display: flex;
-      gap: 12px;
-      margin-top: 10px;
-      flex-wrap: wrap;
-    }
-    .funnel-step {
-      flex: 1 1 180px;
-      background: #0d0d12;
-      border: 1px solid var(--admin-border);
-      border-radius: var(--radius-sm);
-      padding: 14px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-      background: #ffffff;
-      transition: width 0.4s ease;
-    }
-
-    /* Tabbed Navigation Bar */
+    /* =========================================================================
+       5. Horizontally Scrollable Tab Navigation Bar
+       ========================================================================= */
     .admin-tabs-nav {
       display: flex;
-      gap: 8px;
-      border-bottom: 1px solid var(--admin-border);
-      padding-bottom: 0;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scroll-snap-type: x mandatory;
+      gap: var(--space-2);
+      border-bottom: 1px solid var(--border-default);
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+
+    .admin-tabs-nav::-webkit-scrollbar {
+      display: none;
     }
 
     .admin-tab-btn {
+      scroll-snap-align: start;
+      flex-shrink: 0;
+      white-space: nowrap;
+      min-height: 44px;
       background: transparent;
       border: none;
       border-bottom: 2px solid transparent;
       color: var(--text-muted);
       font-family: var(--font-mono);
-      font-size: 0.75rem;
+      font-size: 13px;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      padding: 10px 18px 12px 18px;
+      padding: 10px 16px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      transition: all 0.15s ease;
+      gap: var(--space-2);
+      transition: color 0.15s ease, border-color 0.15s ease;
     }
 
     .admin-tab-btn:hover {
-      color: #ffffff;
+      color: var(--text-pure);
     }
 
     .admin-tab-btn.active {
-      color: #ffffff;
-      border-bottom-color: #ffffff;
+      color: var(--text-pure);
+      border-bottom-color: var(--color-accent);
       font-weight: 600;
     }
 
     .admin-tab-badge {
-      font-size: 0.65rem;
-      padding: 1px 6px;
-      border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.1);
-      color: #ffffff;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: var(--radius-full);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-pure);
     }
 
     /* Tab Panes */
     .admin-tab-pane {
       display: none;
       flex-direction: column;
-      gap: 24px;
-      animation: fadeInTab 0.2s ease-out;
+      gap: var(--space-6);
+      animation: fadeInTab 0.18s ease-out;
     }
 
     .admin-tab-pane.active {
@@ -407,245 +524,343 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       to { opacity: 1; transform: translateY(0); }
     }
 
-    /* Content Cards */
+    /* =========================================================================
+       6. Consistent Card & Content Panels
+       ========================================================================= */
+    .card,
     .admin-panel-card {
-      background: var(--admin-card-bg);
-      border: 1px solid var(--admin-border);
+      background: var(--surface-card);
+      border: 1px solid var(--border-default);
       border-radius: var(--radius-md);
-      padding: 26px 28px;
+      padding: var(--space-5);
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: var(--space-5);
+    }
+
+    @media (min-width: 768px) {
+      .card,
+      .admin-panel-card {
+        padding: var(--space-6);
+      }
     }
 
     .admin-panel-header {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      border-bottom: 1px solid var(--admin-border-subtle);
-      padding-bottom: 16px;
-      gap: 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: var(--space-4);
+      gap: var(--space-4);
       flex-wrap: wrap;
     }
 
     .admin-panel-titles {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: var(--space-1);
+      flex: 1 1 300px;
     }
 
+    .section-title,
     .admin-panel-title {
-      font-family: var(--font-serif);
-      font-size: 1.35rem;
-      font-weight: 400;
-      color: #ffffff;
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: var(--text-pure);
+      margin: 0;
+      letter-spacing: -0.01em;
     }
 
+    .section-desc,
     .admin-panel-desc {
-      font-size: 0.78rem;
+      font-size: 14px;
       color: var(--text-muted);
-      max-width: 680px;
+      margin: 0;
       line-height: 1.5;
+      max-width: 720px;
     }
 
-    /* Search & Filter Toolbar */
+    /* Search Toolbar */
     .admin-search-toolbar {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: var(--space-3);
+      width: 100%;
+    }
+
+    @media (min-width: 640px) {
+      .admin-search-toolbar {
+        width: auto;
+      }
     }
 
     .admin-search-box {
       display: flex;
       align-items: center;
-      gap: 8px;
-      background: #000000;
-      border: 1px solid var(--admin-border);
+      gap: var(--space-2);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-default);
       border-radius: var(--radius-sm);
-      padding: 6px 12px;
-      width: 260px;
+      padding: 8px 12px;
+      width: 100%;
+      min-height: 40px;
       transition: border-color 0.15s ease;
     }
 
+    @media (min-width: 640px) {
+      .admin-search-box {
+        width: 300px;
+      }
+    }
+
     .admin-search-box:focus-within {
-      border-color: #ffffff;
+      border-color: var(--color-accent);
     }
 
     .admin-search-input {
       background: transparent;
       border: none;
       outline: none;
-      color: #ffffff;
-      font-family: var(--font-mono);
-      font-size: 0.75rem;
+      color: var(--text-pure);
+      font-family: var(--font-sans);
+      font-size: 14px;
       width: 100%;
     }
 
-    /* Curated Table */
-    .admin-table-wrap {
-      overflow-x: auto;
-      border: 1px solid var(--admin-border);
-      border-radius: var(--radius-sm);
-      background: #000000;
+    .admin-search-input::placeholder {
+      color: var(--text-dim);
     }
 
+    /* =========================================================================
+       7. Tables & Responsive Horizontal Scroll
+       ========================================================================= */
+    .table-wrap,
+    .admin-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      background: var(--surface-card);
+    }
+
+    .table,
     .admin-table {
       width: 100%;
+      min-width: 600px;
       border-collapse: collapse;
-      font-size: 0.8rem;
+      font-size: 13px;
       text-align: left;
     }
 
     .admin-table th {
-      background: #0c0c0c;
+      background: var(--surface-elevated);
       font-family: var(--font-mono);
-      font-size: 0.68rem;
+      font-size: 12px;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      color: var(--text-dim);
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--admin-border);
+      color: var(--text-muted);
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-default);
       white-space: nowrap;
     }
 
     .admin-table td {
-      padding: 14px;
-      border-bottom: 1px solid var(--admin-border-subtle);
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border-subtle);
       color: var(--text-main);
       vertical-align: middle;
+      min-height: 44px;
     }
 
     .admin-table tr:hover td {
-      background: var(--admin-hover-bg);
+      background: var(--surface-hover);
+    }
+
+    @media (max-width: 640px) {
+      .admin-table th:nth-child(3),
+      .admin-table td:nth-child(3),
+      .admin-table th:nth-child(4),
+      .admin-table td:nth-child(4) {
+        display: none; /* Hide secondary author and description columns on mobile */
+      }
+      .admin-table {
+        min-width: 100%;
+      }
+      .btn,
+      .btn-admin-action,
+      .btn-row-action,
+      .admin-tab-btn {
+        min-height: 44px;
+      }
     }
 
     .table-book-title {
-      font-family: var(--font-serif);
-      font-size: 0.98rem;
-      color: #ffffff;
-      font-weight: 500;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-pure);
       line-height: 1.3;
     }
 
     .table-book-meta {
       font-family: var(--font-mono);
-      font-size: 0.68rem;
+      font-size: 12px;
       color: var(--text-dim);
       margin-top: 2px;
     }
 
-    .badge-chunk-stat {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      font-family: var(--font-mono);
-      font-size: 0.68rem;
-      padding: 3px 8px;
-      border-radius: 4px;
-      border: 1px solid var(--admin-border);
-      background: rgba(255, 255, 255, 0.04);
-      color: var(--text-muted);
-      white-space: nowrap;
-    }
-
-    .badge-vector-active {
-      border-color: rgba(255, 255, 255, 0.3);
-      color: #ffffff;
-    }
-
-    .btn-row-action {
-      background: transparent;
-      border: 1px solid var(--admin-border);
-      color: var(--text-muted);
-      padding: 5px 10px;
+    /* Sub-panels & Grids */
+    .sub-panel {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
       border-radius: var(--radius-sm);
-      font-size: 0.72rem;
+      padding: var(--space-4);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+
+    .grid-split {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: var(--space-4);
+    }
+
+    @media (max-width: 480px) {
+      .grid-split {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .section-header-tag {
       font-family: var(--font-mono);
-      cursor: pointer;
-      transition: all 0.15s ease;
-      display: inline-flex;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-bottom: var(--space-2);
+      display: flex;
+      justify-content: space-between;
       align-items: center;
-      gap: 4px;
     }
 
-    .btn-row-action:hover {
-      border-color: #ffffff;
-      color: #ffffff;
+    /* =========================================================================
+       8. Forms & Inputs
+       ========================================================================= */
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
     }
 
-    .btn-row-delete:hover {
-      border-color: #ff4d4d;
-      color: #ff4d4d;
+    .form-label {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+
+    .form-input {
+      width: 100%;
+      min-height: 42px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      color: var(--text-pure);
+      padding: 10px 14px;
+      font-size: 14px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .form-input:focus {
+      outline: none;
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 1px var(--color-accent);
+    }
+
+    .form-row-2col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-4);
+    }
+
+    @media (max-width: 640px) {
+      .form-row-2col {
+        grid-template-columns: 1fr;
+      }
     }
 
     /* Ingestion Studio Drag & Drop */
     .ingest-dropzone {
-      border: 2px dashed var(--admin-border-strong);
+      border: 2px dashed var(--border-strong);
       border-radius: var(--radius-md);
-      padding: 40px 24px;
+      padding: var(--space-6) var(--space-4);
       text-align: center;
       cursor: pointer;
-      background: rgba(255, 255, 255, 0.015);
+      background: var(--surface-elevated);
       transition: all 0.2s ease;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
+      gap: var(--space-2);
     }
 
     .ingest-dropzone:hover, .ingest-dropzone.dragover {
-      border-color: #ffffff;
-      background: rgba(255, 255, 255, 0.04);
+      border-color: var(--color-accent);
+      background: var(--surface-hover);
     }
 
     .dropzone-label {
-      font-family: var(--font-mono);
-      font-size: 0.82rem;
-      color: var(--text-main);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-pure);
     }
 
     .dropzone-hint {
-      font-size: 0.72rem;
-      color: var(--text-dim);
+      font-size: 13px;
+      color: var(--text-muted);
+      max-width: 500px;
     }
 
     .ingest-progress-box {
       width: 100%;
-      max-width: 500px;
-      background: #000000;
-      border: 1px solid var(--admin-border);
+      max-width: 480px;
+      background: var(--surface-card);
+      border: 1px solid var(--border-default);
       border-radius: var(--radius-sm);
-      padding: 12px 14px;
+      padding: 12px 16px;
       display: none;
       flex-direction: column;
-      gap: 8px;
+      gap: var(--space-2);
       text-align: left;
+      margin-top: var(--space-2);
     }
 
     .ingest-progress-status {
       font-family: var(--font-mono);
-      font-size: 0.72rem;
-      color: #ffffff;
+      font-size: 12px;
+      color: var(--text-pure);
       display: flex;
       justify-content: space-between;
     }
 
-    /* Multi-step Ingestion Pipeline */
+    /* Step progress nodes */
     .ingest-steps-track {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      margin-top: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: var(--space-2);
+      margin-top: var(--space-2);
     }
 
     .ingest-step-node {
-      border: 1px solid var(--admin-border);
-      border-radius: 4px;
-      padding: 8px 10px;
-      background: #000000;
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      background: var(--surface-elevated);
       font-family: var(--font-mono);
-      font-size: 0.65rem;
-      color: var(--text-dim);
+      font-size: 12px;
+      color: var(--text-muted);
       display: flex;
       flex-direction: column;
       gap: 2px;
@@ -653,31 +868,34 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
     }
 
     .ingest-step-node.active {
-      border-color: #ffffff;
-      color: #ffffff;
-      background: rgba(255, 255, 255, 0.05);
+      border-color: var(--color-accent);
+      color: var(--color-accent);
+      background: var(--color-accent-subtle);
     }
 
     .ingest-step-node.done {
-      border-color: var(--admin-border-strong);
-      color: var(--text-muted);
+      border-color: var(--color-success);
+      color: var(--color-success);
+      background: var(--color-success-subtle);
     }
 
-    /* Diagnostics Pipeline Grid */
+    /* =========================================================================
+       9. Diagnostics Cards & Telemetry
+       ========================================================================= */
     .diag-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: var(--space-4);
     }
 
     .diag-card {
-      background: #000000;
-      border: 1px solid var(--admin-border);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-default);
       border-radius: var(--radius-sm);
-      padding: 18px 20px;
+      padding: var(--space-4) var(--space-5);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: var(--space-2);
     }
 
     .diag-card-header {
@@ -685,51 +903,129 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       justify-content: space-between;
       align-items: center;
       font-family: var(--font-mono);
-      font-size: 0.7rem;
+      font-size: 12px;
       text-transform: uppercase;
-      color: var(--text-dim);
-    }
-
-    .diag-status-badge {
-      font-size: 0.62rem;
-      padding: 2px 6px;
-      border-radius: 3px;
-      border: 1px solid var(--admin-border);
-      font-family: var(--font-mono);
-    }
-
-    .badge-ok {
-      border-color: rgba(255, 255, 255, 0.4);
-      color: #ffffff;
-      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-muted);
     }
 
     .diag-card-title {
-      font-family: var(--font-serif);
       font-size: 1.1rem;
-      color: #ffffff;
+      font-weight: 600;
+      color: var(--text-pure);
     }
 
     .diag-card-desc {
-      font-size: 0.74rem;
+      font-size: 13px;
       color: var(--text-muted);
       line-height: 1.5;
     }
 
-    /* Modal / Drawer */
+    /* =========================================================================
+       10. Waterfall Cascades & Funnels
+       ========================================================================= */
+    .waterfall-tier-card {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: var(--space-4);
+      margin-bottom: var(--space-3);
+    }
+
+    .waterfall-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: var(--space-3);
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+
+    .waterfall-chain-flow {
+      display: flex;
+      align-items: stretch;
+      gap: var(--space-3);
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: var(--space-2);
+    }
+
+    .waterfall-step-card {
+      flex: 1 1 210px;
+      min-width: 200px;
+      background: var(--surface-card);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .waterfall-step-card.active-step {
+      border-color: var(--color-accent);
+      box-shadow: 0 0 12px var(--color-accent-subtle);
+    }
+
+    .waterfall-step-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .waterfall-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-dim);
+      font-size: 1.25rem;
+      flex-shrink: 0;
+      padding: 0 2px;
+    }
+
+    .funnel-container {
+      display: flex;
+      gap: var(--space-3);
+      flex-wrap: wrap;
+    }
+
+    .funnel-step {
+      flex: 1 1 200px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: var(--space-4);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* AI Summary Box */
+    .ai-summary-card {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: var(--space-5);
+      margin-bottom: var(--space-4);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    /* =========================================================================
+       11. Modals & Drawers (Internal Scroll & 90dvh Limit)
+       ========================================================================= */
     .admin-modal-backdrop {
       position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      inset: 0;
       background: rgba(0, 0, 0, 0.85);
-      backdrop-filter: blur(4px);
-      z-index: 999;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      z-index: 9999;
       display: none;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: var(--space-4);
     }
 
     .admin-modal-backdrop.open {
@@ -737,53 +1033,58 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
     }
 
     .admin-modal-box {
-      background: var(--admin-card-bg);
-      border: 1px solid var(--admin-border-strong);
+      background: var(--surface-card);
+      border: 1px solid var(--border-strong);
       border-radius: var(--radius-md);
       max-width: 760px;
       width: 100%;
-      max-height: 85vh;
+      max-height: 90vh;
+      max-height: 90dvh;
       display: flex;
       flex-direction: column;
-      overflow: hidden;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.9);
       animation: modalScale 0.18s ease-out;
     }
 
     @keyframes modalScale {
-      from { transform: scale(0.96); opacity: 0; }
+      from { transform: scale(0.97); opacity: 0; }
       to { transform: scale(1); opacity: 1; }
     }
 
     .admin-modal-header {
-      padding: 18px 22px;
-      border-bottom: 1px solid var(--admin-border);
+      padding: var(--space-4) var(--space-5);
+      border-bottom: 1px solid var(--border-subtle);
       display: flex;
       justify-content: space-between;
       align-items: center;
-      background: #090909;
+      background: var(--surface-elevated);
+      flex-shrink: 0;
     }
 
     .admin-modal-body {
-      padding: 20px 24px;
+      padding: var(--space-5);
       overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: var(--space-3);
+      flex: 1 1 auto;
     }
 
     .chunk-item-card {
-      background: #000000;
-      border: 1px solid var(--admin-border);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
       border-radius: var(--radius-sm);
       padding: 12px 14px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
       transition: border-color 0.15s ease;
     }
 
     .chunk-item-card:hover {
-      border-color: var(--admin-border-strong);
+      border-color: var(--border-strong);
     }
 
     .chunk-item-header {
@@ -791,20 +1092,55 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       justify-content: space-between;
       align-items: center;
       font-family: var(--font-mono);
-      font-size: 0.68rem;
-      color: var(--text-dim);
+      font-size: 12px;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+      gap: 6px;
     }
 
     .chunk-item-text {
       font-family: var(--font-mono);
-      font-size: 0.74rem;
-      color: #e0e0e0;
-      line-height: 1.5;
+      font-size: 13px;
+      color: var(--text-main);
+      line-height: 1.55;
       white-space: pre-wrap;
-      max-height: 90px;
+      max-height: 120px;
       overflow-y: auto;
-      border-left: 2px solid var(--admin-border-strong);
-      padding-left: 8px;
+      border-left: 2px solid var(--border-strong);
+      padding-left: 10px;
+    }
+
+    /* Empty & Loading states */
+    .empty-state {
+      text-align: center;
+      color: var(--text-muted);
+      padding: var(--space-6) var(--space-4);
+      font-size: 14px;
+    }
+
+    .skeleton {
+      background: linear-gradient(90deg, var(--surface-elevated) 25%, var(--surface-hover) 50%, var(--surface-elevated) 75%);
+      background-size: 200% 100%;
+      animation: skeletonPulse 1.5s infinite ease-in-out;
+      border-radius: var(--radius-sm);
+    }
+    @keyframes skeletonPulse {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid var(--border-subtle);
+      border-top-color: var(--color-accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
     }
   </style>
 </head>
@@ -827,12 +1163,12 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <span><?= $dbConnected ? 'Neon Postgres (AWS Oregon)' : 'Database Offline' ?></span>
         </div>
         <a href="/app" class="btn-admin-action" id="nav-btn-reader">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
           <span>Reader Canvas</span>
         </a>
-        <a href="/logout" class="btn-admin-action" style="color: var(--text-dim);">Sign Out</a>
+        <a href="/logout" class="btn-admin-action" style="color: var(--text-muted);">Sign Out</a>
       </div>
     </header>
 
@@ -841,7 +1177,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       <div class="admin-kpi-card">
         <div class="admin-kpi-label">
           <span>Curated Volumes</span>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
             <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
           </svg>
@@ -853,7 +1189,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       <div class="admin-kpi-card">
         <div class="admin-kpi-label">
           <span>Semantic Chunks</span>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="8" y1="6" x2="21" y2="6"></line>
             <line x1="8" y1="12" x2="21" y2="12"></line>
             <line x1="8" y1="18" x2="21" y2="18"></line>
@@ -869,16 +1205,16 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       <div class="admin-kpi-card">
         <div class="admin-kpi-label">
           <span>pgvector 768-dim Coverage</span>
-          <span id="kpi-vector-pct-badge" style="color: #ffffff;"><?= $vectorPct ?>%</span>
+          <span id="kpi-vector-pct-badge" class="badge badge-accent"><?= $vectorPct ?>%</span>
         </div>
         <div class="admin-kpi-value" id="kpi-vector-count"><?= $embeddedChunks ?> <span style="font-size: 1rem; color: var(--text-dim); font-weight: normal;">/ <?= $totalChunks ?></span></div>
         <div class="progress-track">
           <div class="progress-fill" id="kpi-vector-progress" style="width: <?= $vectorPct ?>%;"></div>
         </div>
-        <div class="admin-kpi-sub" style="display: flex; justify-content: space-between; align-items: center; margin-top: 2px;">
-          <span>Gemini gemini-embedding-2 vectors</span>
+        <div class="admin-kpi-sub" style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
+          <span>Gemini gemini-embedding-2</span>
           <?php if ($embeddedChunks < $totalChunks): ?>
-            <button onclick="triggerQuickBackfill()" class="btn-row-action" style="padding: 2px 6px; font-size: 0.65rem;">Backfill Missing</button>
+            <button onclick="triggerQuickBackfill()" class="btn-row-action" style="padding: 2px 8px; font-size: 11px;">Backfill Missing</button>
           <?php endif; ?>
         </div>
       </div>
@@ -886,18 +1222,18 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       <div class="admin-kpi-card">
         <div class="admin-kpi-label">
           <span>AI Pipeline Cascade</span>
-          <span class="badge-chunks" style="background: rgba(255,255,255,0.06); font-size: 0.6rem;">MULTI-ENGINE</span>
+          <span class="badge" style="font-size: 11px;">MULTI-ENGINE</span>
         </div>
         <div style="display: flex; flex-direction: column; gap: 4px; margin-top: 4px;">
-          <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; display: flex; justify-content: space-between;">
+          <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-pure); display: flex; justify-content: space-between;">
             <span>Groq LPU Synthesis</span>
             <span style="color: var(--text-dim);"><?= $groqConfigured ? 'ONLINE' : 'UNSET' ?></span>
           </div>
-          <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; display: flex; justify-content: space-between;">
-            <span>NVIDIA Nemotron VL</span>
+          <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-pure); display: flex; justify-content: space-between;">
+            <span>OpenRouter Cluster</span>
             <span style="color: var(--text-dim);"><?= $openrouterConfigured ? 'ONLINE' : 'UNSET' ?></span>
           </div>
-          <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; display: flex; justify-content: space-between;">
+          <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-pure); display: flex; justify-content: space-between;">
             <span>Gemini Embeddings</span>
             <span style="color: var(--text-dim);"><?= $geminiConfigured ? 'ONLINE' : 'UNSET' ?></span>
           </div>
@@ -907,34 +1243,34 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
     </section>
 
     <!-- Administrative Tab Switcher -->
-    <nav class="admin-tabs-nav">
+    <nav class="admin-tabs-nav" aria-label="Admin Navigation Tabs">
       <button class="admin-tab-btn active" data-tab="tab-library" onclick="switchAdminTab('tab-library')">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
           <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
         </svg>
-        <span>[01] Library &amp; Chunk Inspector</span>
+        <span>[01] Library &amp; Chunks</span>
         <span class="admin-tab-badge" id="tab-books-count-badge"><?= count($books) ?></span>
       </button>
 
       <button class="admin-tab-btn" data-tab="tab-ingest" onclick="switchAdminTab('tab-ingest')">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
           <polyline points="17 8 12 3 7 8"></polyline>
           <line x1="12" y1="3" x2="12" y2="15"></line>
         </svg>
-        <span>[02] Document Ingestion Studio</span>
+        <span>[02] Document Ingestion</span>
       </button>
 
       <button class="admin-tab-btn" data-tab="tab-diagnostics" onclick="switchAdminTab('tab-diagnostics')">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
         </svg>
-        <span>[03] AI &amp; Vector Diagnostics</span>
+        <span>[03] Diagnostics</span>
       </button>
 
       <button class="admin-tab-btn" data-tab="tab-ai-overview" onclick="switchAdminTab('tab-ai-overview')">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
@@ -942,7 +1278,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       </button>
 
       <button class="admin-tab-btn" data-tab="tab-usage" onclick="switchAdminTab('tab-usage')">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M18 20V10"></path>
           <path d="M12 20V4"></path>
           <path d="M6 20v-6"></path>
@@ -961,7 +1297,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           </div>
           <div class="admin-search-toolbar">
             <div class="admin-search-box">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-dim);">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-dim); flex-shrink: 0;">
                 <circle cx="11" cy="11" r="8"></circle>
                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               </svg>
@@ -974,7 +1310,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <table class="admin-table" id="books-inventory-table">
             <thead>
               <tr>
-                <th style="width: 50px;">ID</th>
+                <th style="width: 60px;">ID</th>
                 <th>Volume Details</th>
                 <th>Author</th>
                 <th>Description</th>
@@ -985,8 +1321,8 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             <tbody id="books-table-body">
               <?php if (empty($books)): ?>
                 <tr id="empty-books-row">
-                  <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 36px;">
-                    No books in library. Switch to the <strong>Ingestion Studio</strong> tab to drop your first volume.
+                  <td colspan="6" class="empty-state">
+                    No books in library. Switch to the <strong>Document Ingestion</strong> tab to drop your first volume.
                   </td>
                 </tr>
               <?php else: ?>
@@ -997,25 +1333,25 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
                       <div class="table-book-title"><?= htmlspecialchars($b['title']) ?></div>
                       <div class="table-book-meta">Added <?= substr($b['created_at'] ?? '', 0, 10) ?> &bull; Lakebase Postgres</div>
                     </td>
-                    <td style="color: var(--text-muted); font-size: 0.8rem;"><?= htmlspecialchars($b['author'] ?? 'Unknown') ?></td>
-                    <td style="color: var(--text-dim); font-size: 0.76rem; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                    <td style="color: var(--text-muted);"><?= htmlspecialchars($b['author'] ?? 'Unknown') ?></td>
+                    <td style="color: var(--text-dim); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                       <?= htmlspecialchars($b['description'] ?? 'Curated book volume') ?>
                     </td>
                     <td style="text-align: center;">
-                      <span class="badge-chunk-stat badge-vector-active">
+                      <span class="badge badge-accent">
                         <?= $b['chunks_count'] ?? 0 ?> chunks
                       </span>
                     </td>
                     <td style="text-align: right; white-space: nowrap;">
                       <button class="btn-row-action" onclick="openChunkInspector(<?= $b['id'] ?>, '<?= htmlspecialchars(addslashes($b['title'])) ?>')">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                           <circle cx="11" cy="11" r="8"></circle>
                           <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                         </svg>
                         <span>Inspect Chunks</span>
                       </button>
                       <button class="btn-row-action btn-row-delete" onclick="confirmDeleteBook(<?= $b['id'] ?>, '<?= htmlspecialchars(addslashes($b['title'])) ?>')">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                           <polyline points="3 6 5 6 21 6"></polyline>
                           <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
                         </svg>
@@ -1044,13 +1380,13 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         <!-- Drag & Drop Zone -->
         <div id="admin-drop-zone" class="ingest-dropzone">
           <input type="file" id="admin-file-input" accept=".pdf,.txt,.md" style="display: none;">
-          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--text-muted);">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--text-muted);">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
             <polyline points="14 2 14 8 20 8"></polyline>
             <line x1="12" y1="18" x2="12" y2="12"></line>
             <line x1="9" y1="15" x2="15" y2="15"></line>
           </svg>
-          <div class="dropzone-label">Drop PDF, TXT, or Markdown volume here, or <span style="text-decoration: underline; color: #ffffff;">click to browse</span></div>
+          <div class="dropzone-label">Drop PDF, TXT, or Markdown volume here, or <span style="text-decoration: underline; color: var(--text-pure);">click to browse</span></div>
           <div class="dropzone-hint">Optimized for multi-page textbooks, manuals, and literary texts. Page markers <code>[Page X]</code> preserved.</div>
 
           <div id="ingest-progress-box" class="ingest-progress-box">
@@ -1065,29 +1401,29 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         </div>
 
         <!-- Ingestion Form -->
-        <form id="admin-ingest-form" onsubmit="event.preventDefault(); submitAdminIngest();" style="display: flex; flex-direction: column; gap: 18px;">
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <label class="form-label" style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim);">Volume Title</label>
+        <form id="admin-ingest-form" onsubmit="event.preventDefault(); submitAdminIngest();" style="display: flex; flex-direction: column; gap: var(--space-4);">
+          <div class="form-row-2col">
+            <div class="form-group">
+              <label class="form-label" for="admin-title">Volume Title</label>
               <input type="text" id="admin-title" class="form-input" placeholder="e.g. English for Ethiopia Grade 8" required>
             </div>
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <label class="form-label" style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim);">Author / Publisher</label>
+            <div class="form-group">
+              <label class="form-label" for="admin-author">Author / Publisher</label>
               <input type="text" id="admin-author" class="form-input" placeholder="e.g. Ministry of Education">
             </div>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 6px;">
-            <label class="form-label" style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim);">Description / Overview</label>
+          <div class="form-group">
+            <label class="form-label" for="admin-desc">Description / Overview</label>
             <input type="text" id="admin-desc" class="form-input" placeholder="e.g. Official Grade 8 curriculum textbook covering economic activities, calendars, traffic rules, etc.">
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 6px;">
+          <div class="form-group">
             <div style="display: flex; justify-content: space-between; align-items: center;">
-              <label class="form-label" style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim);">Extracted Content &amp; Pages</label>
-              <span id="content-word-counter" style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);">0 words &bull; ~0 chunks</span>
+              <label class="form-label" for="admin-content">Extracted Content &amp; Pages</label>
+              <span id="content-word-counter" style="font-family: var(--font-mono); font-size: 12px; color: var(--text-dim);">0 words &bull; ~0 chunks</span>
             </div>
-            <textarea id="admin-content" class="form-input" rows="8" placeholder="Extracted PDF text or pasted volume passages will appear here with [Page X] tags..." required style="resize: vertical; font-family: var(--font-mono); font-size: 0.76rem; line-height: 1.55;"></textarea>
+            <textarea id="admin-content" class="form-input" rows="8" placeholder="Extracted PDF text or pasted volume passages will appear here with [Page X] tags..." required style="resize: vertical; font-family: var(--font-mono); font-size: 13px; line-height: 1.55;"></textarea>
           </div>
 
           <!-- Step Progress Track -->
@@ -1106,20 +1442,20 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             </div>
             <div class="ingest-step-node" id="step-node-4">
               <strong>Step 4</strong>
-              <span>Neon Postgres Commit</span>
+              <span>Postgres Commit</span>
             </div>
           </div>
 
-          <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--admin-border-subtle); padding-top: 16px; flex-wrap: wrap; gap: 12px;">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <input type="checkbox" id="chk-auto-embed" checked style="accent-color: #ffffff; cursor: pointer;">
-              <label for="chk-auto-embed" style="font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-muted); cursor: pointer;">
+          <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-subtle); padding-top: var(--space-4); flex-wrap: wrap; gap: var(--space-3);">
+            <div style="display: flex; align-items: center; gap: var(--space-2);">
+              <input type="checkbox" id="chk-auto-embed" checked style="accent-color: var(--color-accent); cursor: pointer; width: 16px; height: 16px;">
+              <label for="chk-auto-embed" style="font-family: var(--font-mono); font-size: 13px; color: var(--text-muted); cursor: pointer;">
                 Embed chunks using Gemini 768-dim vectors during ingestion
               </label>
             </div>
-            <div style="display: flex; align-items: center; gap: 14px;">
-              <span id="admin-form-msg" style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-dim);"></span>
-              <button type="submit" id="btn-admin-submit" class="btn-auth-submit" style="margin-top: 0; padding: 11px 22px; font-size: 0.8rem;">
+            <div style="display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;">
+              <span id="admin-form-msg" style="font-family: var(--font-mono); font-size: 13px; color: var(--text-dim);"></span>
+              <button type="submit" id="btn-admin-submit" class="btn btn-primary">
                 Ingest Volume into Neon Postgres
               </button>
             </div>
@@ -1136,15 +1472,15 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             <h2 class="admin-panel-title">pgvector &amp; AI Neural Architecture</h2>
             <p class="admin-panel-desc">Real-time telemetry on Lakebase Postgres, vector embeddings coverage, and multi-model AI routing.</p>
           </div>
-          <div style="display: flex; gap: 8px;">
+          <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
             <button class="btn-admin-action" onclick="runSchemaMigrate()">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"></path>
               </svg>
               <span>Verify DB Schema</span>
             </button>
             <button class="btn-admin-action" id="btn-backfill-full" onclick="triggerQuickBackfill()">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="23 4 23 10 17 10"></polyline>
                 <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
               </svg>
@@ -1158,11 +1494,11 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="diag-card">
             <div class="diag-card-header">
               <span>Primary Storage</span>
-              <span class="diag-status-badge badge-ok">CONNECTED</span>
+              <span class="badge badge-success">CONNECTED</span>
             </div>
             <div class="diag-card-title">Neon Lakebase Postgres</div>
             <div class="diag-card-desc">Serverless PostgreSQL 16 on AWS us-west-2 (Oregon). Scaled pooling, instant branching, and transactional isolation.</div>
-            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--admin-border); padding-top: 8px;">
+            <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 8px;">
               HNSW Cosine Index &bull; vector(768)
             </div>
           </div>
@@ -1171,11 +1507,11 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="diag-card">
             <div class="diag-card-header">
               <span>Embedding Engine</span>
-              <span class="diag-status-badge badge-ok"><?= $geminiConfigured ? 'READY' : 'UNCONFIGURED' ?></span>
+              <span class="badge <?= $geminiConfigured ? 'badge-success' : 'badge-danger' ?>"><?= $geminiConfigured ? 'READY' : 'UNCONFIGURED' ?></span>
             </div>
             <div class="diag-card-title">Gemini gemini-embedding-2</div>
             <div class="diag-card-desc">768-dimensional normalized unit vectors for semantic document retrieval with sub-50ms cosine similarity searches.</div>
-            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--admin-border); padding-top: 8px;">
+            <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 8px;">
               Batch Limit: 32 chunks &bull; Dim: 768
             </div>
           </div>
@@ -1184,33 +1520,33 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="diag-card">
             <div class="diag-card-header">
               <span>Inference Engine</span>
-              <span class="diag-status-badge badge-ok"><?= $groqConfigured ? 'READY' : 'UNCONFIGURED' ?></span>
+              <span class="badge <?= $groqConfigured ? 'badge-success' : 'badge-danger' ?>"><?= $groqConfigured ? 'READY' : 'UNCONFIGURED' ?></span>
             </div>
             <div class="diag-card-title">Groq LPUs &bull; Qwen 3.8 27B</div>
             <div class="diag-card-desc">Ultra-fast hardware token inference. Synthesizes grounded answers strictly based on verified book citations.</div>
-            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--admin-border); padding-top: 8px;">
-              Cadence: ~300 tokens/sec &bull; Temperature 0.2
+            <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 8px;">
+              Cadence: ~300 tokens/sec &bull; Temp 0.2
             </div>
           </div>
 
-          <!-- NVIDIA Nemotron VL -->
+          <!-- OpenRouter Cluster -->
           <div class="diag-card">
             <div class="diag-card-header">
-              <span>Optical Vision Model</span>
-              <span class="diag-status-badge badge-ok"><?= $openrouterConfigured ? 'READY' : 'UNCONFIGURED' ?></span>
+              <span>Frontier Cluster</span>
+              <span class="badge <?= $openrouterConfigured ? 'badge-success' : 'badge-danger' ?>"><?= $openrouterConfigured ? 'READY' : 'UNCONFIGURED' ?></span>
             </div>
-            <div class="diag-card-title">Nemotron 3.5 Super VL</div>
-            <div class="diag-card-desc">Dedicated multimodal vision model for manuscript scanning, optical transcription, and visual page analysis.</div>
-            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--admin-border); padding-top: 8px;">
-              Reasoning Suppressed &bull; Dropdown Fallback
+            <div class="diag-card-title">OpenRouter &bull; DeepSeek R1 / Llama 70B</div>
+            <div class="diag-card-desc">Deep reasoning and reasoning-focused synthesis models for high-complexity queries and structured study material generation.</div>
+            <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 8px;">
+              Frontier Reasoning &bull; Cascaded Fallback
             </div>
           </div>
         </div>
 
         <!-- Telemetry Log Window -->
-        <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
-          <span style="font-family: var(--font-mono); font-size: 0.7rem; text-transform: uppercase; color: var(--text-dim);">Live Telemetry Log</span>
-          <div id="diag-console-log" style="background: #000000; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 12px 14px; font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); min-height: 90px; line-height: 1.6;">
+        <div class="form-group" style="margin-top: var(--space-2);">
+          <span class="section-header-tag">Live Telemetry Log</span>
+          <div id="diag-console-log" style="background: var(--surface-card); border: 1px solid var(--border-default); border-radius: var(--radius-sm); padding: 14px 16px; font-family: var(--font-mono); font-size: 13px; color: var(--text-muted); min-height: 100px; max-height: 240px; overflow-y: auto; line-height: 1.6;">
             [Ready] Verbose AI Admin Console initialized.<br>
             [Database] Connected to Neon Lakebase Postgres (AWS Oregon).<br>
             [Vector] <?= $embeddedChunks ?> of <?= $totalChunks ?> chunks vectorized (<?= $vectorPct ?>%).
@@ -1227,30 +1563,30 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             <h2 class="admin-panel-title">AI Provider Telemetry, Quotas &amp; Waterfall</h2>
             <p class="admin-panel-desc">Real-time model cluster metrics across Groq, OpenRouter, and Gemini. Live rate limits, fallthrough cascaded steps, and system reliability logs.</p>
           </div>
-          <div style="display: flex; gap: 8px; align-items: center;">
+          <div style="display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;">
             <button class="btn-admin-action" onclick="loadAIOverview(true)">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
               <span>Refresh Metrics</span>
             </button>
           </div>
         </div>
 
         <!-- Section A: Provider Usage & Quota Limits -->
-        <div style="margin-bottom: 24px;">
-          <div style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.08em; margin-bottom: 12px;">
-            [A] Provider Usage &amp; Rate Limits (Today / 7d / 30d)
+        <div>
+          <div class="section-header-tag">
+            <span>[A] Provider Usage &amp; Rate Limits (Today / 7d / 30d)</span>
           </div>
           <div class="admin-kpi-grid" id="ai-overview-provider-grid">
-            <div class="admin-kpi-card" style="padding: 20px; text-align: center; color: var(--text-dim); font-family: var(--font-mono); font-size: 0.75rem;">
+            <div class="admin-kpi-card" style="text-align: center; color: var(--text-muted); font-family: var(--font-mono); font-size: 13px; padding: 24px;">
               Loading AI provider telemetry...
             </div>
           </div>
         </div>
 
         <!-- Section B: Waterfall Fallback Chain -->
-        <div style="margin-bottom: 24px;">
-          <div style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.08em; margin-bottom: 12px;">
-            [B] Unified Waterfall Fallback Cascade
+        <div>
+          <div class="section-header-tag">
+            <span>[B] Unified Waterfall Fallback Cascade</span>
           </div>
           <div id="ai-overview-waterfall-container">
             <!-- Rendered dynamically -->
@@ -1259,41 +1595,41 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
 
         <!-- Section C: Issues Log & AI Diagnostic Summary -->
         <div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-            <div style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.08em;">
-              [C] User Reliability &amp; System Issues
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-3); flex-wrap: wrap; gap: var(--space-2);">
+            <div class="section-header-tag" style="margin-bottom: 0;">
+              <span>[C] User Reliability &amp; System Issues</span>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
-              <select id="ai-summary-time-range" class="btn-admin-action" style="background: #141414; padding: 5px 10px;">
+            <div style="display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;">
+              <select id="ai-summary-time-range" class="form-input" style="min-height: 38px; width: auto; padding: 6px 12px; font-size: 13px;">
                 <option value="24h">Last 24 Hours</option>
                 <option value="7d">Last 7 Days</option>
               </select>
-              <button class="btn-admin-action" style="background: #ffffff; color: #000000; font-weight: 600;" onclick="triggerAISummary()">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
-                <span>Generate AI Diagnostic Summary</span>
+              <button class="btn btn-primary" onclick="triggerAISummary()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
+                <span>AI Diagnostic Summary</span>
               </button>
             </div>
           </div>
 
           <!-- AI Diagnostic Summary Output Box -->
-          <div id="ai-summary-box" style="display: none; background: #0a0a0f; border: 1px solid #27272a; border-radius: var(--radius-sm); padding: 18px 20px; margin-bottom: 20px; font-size: 0.82rem; line-height: 1.6;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid #1f1f23; padding-bottom: 8px;">
-              <span style="font-family: var(--font-mono); font-size: 0.7rem; color: #38bdf8; text-transform: uppercase; font-weight: 600;">Executive Diagnostic Report</span>
-              <span id="ai-summary-timestamp" style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);"></span>
+          <div id="ai-summary-box" class="ai-summary-card" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-3); border-bottom: 1px solid var(--border-subtle); padding-bottom: 8px;">
+              <span style="font-family: var(--font-mono); font-size: 12px; color: var(--color-accent); text-transform: uppercase; font-weight: 600;">Executive Diagnostic Report</span>
+              <span id="ai-summary-timestamp" style="font-family: var(--font-mono); font-size: 12px; color: var(--text-dim);"></span>
             </div>
-            <div id="ai-summary-content" style="color: #e4e4e7;"></div>
+            <div id="ai-summary-content" style="color: var(--text-main);"></div>
           </div>
 
           <!-- Grouped Issues & Problem Users Split -->
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px;">
+          <div class="grid-split">
             <!-- Grouped Issues Table -->
-            <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
-              <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px; display: flex; justify-content: space-between;">
+            <div class="sub-panel">
+              <div style="display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 13px; color: var(--text-pure);">
                 <span>Grouped Incidents by Cause</span>
-                <span id="issues-count-badge" style="color: #f87171;">0 incidents</span>
+                <span id="issues-count-badge" class="badge badge-danger">0 incidents</span>
               </div>
               <div class="admin-table-wrap" style="max-height: 280px; overflow-y: auto;">
-                <table class="admin-table" style="font-size: 0.72rem;">
+                <table class="admin-table">
                   <thead>
                     <tr>
                       <th>Cause / Code</th>
@@ -1303,19 +1639,19 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
                     </tr>
                   </thead>
                   <tbody id="issues-grouped-tbody">
-                    <tr><td colspan="4" style="text-align: center; color: var(--text-dim);">No recent incidents logged.</td></tr>
+                    <tr><td colspan="4" class="empty-state">No recent incidents logged.</td></tr>
                   </tbody>
                 </table>
               </div>
             </div>
 
             <!-- Affected Users Table -->
-            <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
-              <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
+            <div class="sub-panel">
+              <div style="font-family: var(--font-mono); font-size: 13px; color: var(--text-pure);">
                 Affected User Accounts
               </div>
               <div class="admin-table-wrap" style="max-height: 280px; overflow-y: auto;">
-                <table class="admin-table" style="font-size: 0.72rem;">
+                <table class="admin-table">
                   <thead>
                     <tr>
                       <th>User ID</th>
@@ -1325,7 +1661,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
                     </tr>
                   </thead>
                   <tbody id="issues-users-tbody">
-                    <tr><td colspan="4" style="text-align: center; color: var(--text-dim);">No affected users found.</td></tr>
+                    <tr><td colspan="4" class="empty-state">No affected users found.</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -1344,26 +1680,26 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             <h2 class="admin-panel-title">Audience Telemetry, Conversion Funnel &amp; Engagement</h2>
             <p class="admin-panel-desc">Consent-based usage metrics collected via first-party pseudonymous VID. Strict privacy guarantee: zero message text or private book content stored.</p>
           </div>
-          <div style="display: flex; gap: 8px; align-items: center;">
+          <div style="display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;">
             <button class="btn-admin-action" onclick="loadUsageAnalytics(true)">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
               <span>Refresh Analytics</span>
             </button>
-            <button class="btn-admin-action btn-row-delete" onclick="executePurgeAnalytics()">
+            <button class="btn-admin-action btn-danger" onclick="executePurgeAnalytics()">
               <span>Purge &gt; 180 Days</span>
             </button>
           </div>
         </div>
 
         <!-- Audience KPIs (DAU / WAU / MAU / Sessions) -->
-        <div class="admin-kpi-grid" id="usage-kpi-grid" style="margin-bottom: 24px;">
+        <div class="admin-kpi-grid" id="usage-kpi-grid">
           <!-- Rendered dynamically -->
         </div>
 
         <!-- Conversion Funnel -->
-        <div style="margin-bottom: 24px;">
-          <div style="font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.08em; margin-bottom: 8px;">
-            Conversion Funnel (Visit &rarr; Sign In &rarr; First Inquiry)
+        <div>
+          <div class="section-header-tag">
+            <span>Conversion Funnel (Visit &rarr; Sign In &rarr; First Inquiry)</span>
           </div>
           <div class="funnel-container" id="usage-funnel-container">
             <!-- Rendered dynamically -->
@@ -1371,24 +1707,24 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         </div>
 
         <!-- Features & Top Books Split -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 24px;">
+        <div class="grid-split">
           <!-- Top Features -->
-          <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
-            <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
+          <div class="sub-panel">
+            <div style="font-family: var(--font-mono); font-size: 13px; color: var(--text-pure);">
               Top Features &amp; Actions (Last 30 Days)
             </div>
-            <div id="usage-features-list" style="display: flex; flex-direction: column; gap: 8px;">
+            <div id="usage-features-list" style="display: flex; flex-direction: column; gap: var(--space-2);">
               <!-- Rendered dynamically -->
             </div>
           </div>
 
           <!-- Top Books -->
-          <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
-            <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
+          <div class="sub-panel">
+            <div style="font-family: var(--font-mono); font-size: 13px; color: var(--text-pure);">
               Most Consulted Book Volumes
             </div>
-            <div class="admin-table-wrap" style="max-height: 250px; overflow-y: auto;">
-              <table class="admin-table" style="font-size: 0.72rem;">
+            <div class="admin-table-wrap" style="max-height: 260px; overflow-y: auto;">
+              <table class="admin-table">
                 <thead>
                   <tr>
                     <th>Volume Title</th>
@@ -1397,7 +1733,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
                   </tr>
                 </thead>
                 <tbody id="usage-top-books-tbody">
-                  <tr><td colspan="3" style="text-align: center; color: var(--text-dim);">No book consultations recorded.</td></tr>
+                  <tr><td colspan="3" class="empty-state">No book consultations recorded.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1405,24 +1741,24 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         </div>
 
         <!-- Retention & Timeline -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px;">
+        <div class="grid-split">
           <!-- Retention Rates -->
-          <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
-            <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
-              Returning Visitor Retention
+          <div class="sub-panel">
+            <div style="font-family: var(--font-mono); font-size: 13px; color: var(--text-pure);">
+              Returning Visitor Retention Cohorts
             </div>
-            <div id="usage-retention-container" style="display: flex; flex-direction: column; gap: 10px;">
+            <div id="usage-retention-container" style="display: flex; flex-direction: column; gap: var(--space-3);">
               <!-- Rendered dynamically -->
             </div>
           </div>
 
           <!-- Recent Activity Timeline -->
-          <div style="background: #0d0d12; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); padding: 16px;">
-            <div style="font-family: var(--font-mono); font-size: 0.72rem; color: #ffffff; margin-bottom: 12px;">
+          <div class="sub-panel">
+            <div style="font-family: var(--font-mono); font-size: 13px; color: var(--text-pure);">
               Live Pseudonymous Event Feed
             </div>
-            <div class="admin-table-wrap" style="max-height: 250px; overflow-y: auto;">
-              <table class="admin-table" style="font-size: 0.7rem;">
+            <div class="admin-table-wrap" style="max-height: 260px; overflow-y: auto;">
+              <table class="admin-table">
                 <thead>
                   <tr>
                     <th>Event</th>
@@ -1431,7 +1767,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
                   </tr>
                 </thead>
                 <tbody id="usage-timeline-tbody">
-                  <tr><td colspan="3" style="text-align: center; color: var(--text-dim);">Loading event stream...</td></tr>
+                  <tr><td colspan="3" class="empty-state">Loading event stream...</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1448,13 +1784,13 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
     <div class="admin-modal-box">
       <div class="admin-modal-header">
         <div>
-          <h3 id="modal-chunk-title" style="font-family: var(--font-serif); font-size: 1.15rem; color: #ffffff; margin: 0;">Volume Chunks</h3>
-          <span id="modal-chunk-sub" style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);">Inspecting digested pages</span>
+          <h3 id="modal-chunk-title" style="font-size: 1.15rem; font-weight: 600; color: var(--text-pure); margin: 0;">Volume Chunks</h3>
+          <span id="modal-chunk-sub" style="font-family: var(--font-mono); font-size: 12px; color: var(--text-muted);">Inspecting digested pages</span>
         </div>
         <button class="btn-row-action" onclick="closeChunkInspector()">&times; Close</button>
       </div>
       <div class="admin-modal-body" id="modal-chunks-list">
-        <div style="text-align: center; color: var(--text-muted); font-family: var(--font-mono); font-size: 0.75rem; padding: 24px;">
+        <div class="empty-state">
           Loading volume chunks from database...
         </div>
       </div>
@@ -1463,19 +1799,19 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
 
   <!-- Modal 2: Delete Confirmation Modal -->
   <div id="delete-modal" class="admin-modal-backdrop">
-    <div class="admin-modal-box" style="max-width: 440px;">
+    <div class="admin-modal-box" style="max-width: 460px;">
       <div class="admin-modal-header">
-        <h3 style="font-family: var(--font-serif); font-size: 1.15rem; color: #ff5555; margin: 0;">Delete Book Volume</h3>
+        <h3 style="font-size: 1.15rem; font-weight: 600; color: var(--color-danger); margin: 0;">Delete Book Volume</h3>
         <button class="btn-row-action" onclick="closeDeleteModal()">&times;</button>
       </div>
-      <div class="admin-modal-body" style="gap: 12px;">
-        <p style="font-size: 0.85rem; color: var(--text-main); margin: 0; line-height: 1.5;">
-          Are you sure you want to permanently delete <strong id="delete-book-name" style="color: #ffffff;"></strong> from Neon Postgres?
+      <div class="admin-modal-body">
+        <p style="font-size: 14px; color: var(--text-main); margin: 0; line-height: 1.5;">
+          Are you sure you want to permanently delete <strong id="delete-book-name" style="color: var(--text-pure);"></strong> from Neon Postgres?
         </p>
-        <p style="font-size: 0.74rem; color: var(--text-dim); margin: 0; line-height: 1.4;">
+        <p style="font-size: 13px; color: var(--text-muted); margin: 0; line-height: 1.4;">
           All associated book chunks, page index markers, and 768-dim embeddings will be permanently removed.
         </p>
-        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px;">
+        <div style="display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2);">
           <button class="btn-row-action" onclick="closeDeleteModal()">Cancel</button>
           <button class="btn-row-action btn-row-delete" id="btn-confirm-delete" onclick="executeDeleteBook()">Confirm Delete</button>
         </div>
@@ -1688,7 +2024,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
 
       titleEl.textContent = bookTitle;
       subEl.textContent = `Book ID: ${bookId} \u2022 Loading chunks...`;
-      listEl.innerHTML = '<div style="text-align:center; color: var(--text-muted); font-family: var(--font-mono); font-size: 0.75rem; padding: 24px;">Querying chunks from Neon Postgres...</div>';
+      listEl.innerHTML = '<div class="empty-state">Querying chunks from Neon Postgres...</div>';
       modal.classList.add('open');
 
       try {
@@ -1705,17 +2041,17 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             card.innerHTML = `
               <div class="chunk-item-header">
                 <span>#${c.chunk_index || (idx + 1)} &bull; ${escapeHtml(c.chapter_title || 'Section')} &bull; ${c.char_length || 0} chars</span>
-                <span class="badge-chunk-stat ${isVec ? 'badge-vector-active' : ''}">${isVec ? '768-DIM VECTORIZED' : 'PENDING'}</span>
+                <span class="badge ${isVec ? 'badge-accent' : 'badge-muted'}">${isVec ? '768-DIM VECTORIZED' : 'PENDING'}</span>
               </div>
               <div class="chunk-item-text">${escapeHtml(c.chunk_text)}</div>
             `;
             listEl.appendChild(card);
           });
         } else {
-          listEl.innerHTML = '<div style="text-align:center; color: #ff5555; font-family: var(--font-mono); font-size: 0.75rem; padding: 24px;">Failed to load chunks.</div>';
+          listEl.innerHTML = '<div class="empty-state" style="color: var(--color-danger);">Failed to load chunks.</div>';
         }
       } catch (e) {
-        listEl.innerHTML = '<div style="text-align:center; color: #ff5555; font-family: var(--font-mono); font-size: 0.75rem; padding: 24px;">Network error loading chunks.</div>';
+        listEl.innerHTML = '<div class="empty-state" style="color: var(--color-danger);">Network error loading chunks.</div>';
       }
     }
 
@@ -1840,12 +2176,12 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
     function formatMarkdown(str) {
       if (!str) return '';
       let html = escapeHtml(str);
-      html = html.replace(/### (.*?)\n/g, '<h4 style="color:#ffffff; margin:10px 0 4px 0; font-size:0.88rem;">$1</h4>');
-      html = html.replace(/#### (.*?)\n/g, '<h5 style="color:#38bdf8; margin:8px 0 4px 0; font-size:0.8rem;">$1</h5>');
-      html = html.replace(/\*\*(.*?)\*\*/g, '<strong style="color:#ffffff;">$1</strong>');
+      html = html.replace(/### (.*?)\n/g, '<h4 style="color:var(--text-pure); margin:14px 0 6px 0; font-size:15px; font-weight:600;">$1</h4>');
+      html = html.replace(/#### (.*?)\n/g, '<h5 style="color:var(--color-accent); margin:10px 0 4px 0; font-size:13px; font-weight:600;">$1</h5>');
+      html = html.replace(/\*\*(.*?)\*\*/g, '<strong style="color:var(--text-pure); font-weight:600;">$1</strong>');
       html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
-      html = html.replace(/`([^`]+)`/g, '<code style="background:#18181b; padding:1px 5px; border-radius:3px; font-family:var(--font-mono); font-size:0.75rem;">$1</code>');
-      html = html.replace(/• (.*?)\n/g, '<div style="margin-left:12px; margin-bottom:3px;">&bull; $1</div>');
+      html = html.replace(/`([^`]+)`/g, '<code style="background:var(--surface-card); padding:2px 6px; border-radius:4px; font-family:var(--font-mono); font-size:12px; border:1px solid var(--border-subtle);">$1</code>');
+      html = html.replace(/• (.*?)\n/g, '<div style="margin-left:14px; margin-bottom:4px;">&bull; $1</div>');
       html = html.replace(/\n\n/g, '<br><br>');
       return html;
     }
@@ -1865,7 +2201,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         const res = await fetch('/api.php?action=admin_ai_overview');
         const data = await res.json();
         if (!data.success) {
-          grid.innerHTML = `<div class="admin-kpi-card" style="color: #f87171;">Failed to load AI overview: ${escapeHtml(data.error || 'Server error')}</div>`;
+          grid.innerHTML = `<div class="admin-kpi-card" style="color: var(--color-danger);">Failed to load AI overview: ${escapeHtml(data.error || 'Server error')}</div>`;
           return;
         }
 
@@ -1900,16 +2236,16 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="admin-kpi-card">
             <div class="admin-kpi-label">
               <span>Groq LPUs (Fast)</span>
-              <span class="status-pill status-ready" style="font-size: 0.6rem;">Ultra-Fast</span>
+              <span class="badge badge-success">Ultra-Fast</span>
             </div>
-            <div class="admin-kpi-value">${(u.groq?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">req today</span></div>
-            <div class="admin-kpi-sub">
+            <div class="admin-kpi-value">${(u.groq?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: normal; color: var(--text-muted);">req today</span></div>
+            <div class="admin-kpi-sub" style="display: flex; flex-direction: column; gap: 4px;">
               <div>Tokens: ${(u.groq?.tokens_today || 0).toLocaleString()} today &bull; ${(u.groq?.tokens_7d || 0).toLocaleString()} (7d)</div>
               <div>Requests 7d: ${(u.groq?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.groq?.requests_30d || 0).toLocaleString()}</div>
-              <div>429 Limits: <strong style="color: ${u.groq?.status_429_7d > 0 ? '#f87171' : 'var(--text-main)'};">${u.groq?.status_429_7d || 0}</strong> &bull; Avg Latency: ${u.groq?.avg_latency_ms || 0}ms</div>
-              <div style="margin-top: 8px;">
-                <div style="display: flex; justify-content: space-between; font-size: 0.68rem; font-family: var(--font-mono);">
-                  <span>Remaining: ${groqRemReq} req</span>
+              <div>429 Limits: <strong style="color: ${u.groq?.status_429_7d > 0 ? 'var(--color-danger)' : 'var(--text-pure)'};">${u.groq?.status_429_7d || 0}</strong> &bull; Latency: ${u.groq?.avg_latency_ms || 0}ms</div>
+              <div style="margin-top: 6px;">
+                <div style="display: flex; justify-content: space-between; font-size: 12px; font-family: var(--font-mono);">
+                  <span>Rem: ${groqRemReq}</span>
                   <span>Limit: ${groqLimitReq}</span>
                 </div>
                 <div class="quota-track"><div class="quota-bar ${groqPct > 80 ? 'danger' : ''}" style="width: ${groqPct}%;"></div></div>
@@ -1921,15 +2257,15 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="admin-kpi-card">
             <div class="admin-kpi-label">
               <span>OpenRouter (Frontier)</span>
-              <span class="status-pill status-ready" style="font-size: 0.6rem;">DeepSeek R1 / Llama 70B</span>
+              <span class="badge badge-accent">Reasoning</span>
             </div>
-            <div class="admin-kpi-value">${(u.openrouter?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">req today</span></div>
-            <div class="admin-kpi-sub">
+            <div class="admin-kpi-value">${(u.openrouter?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: normal; color: var(--text-muted);">req today</span></div>
+            <div class="admin-kpi-sub" style="display: flex; flex-direction: column; gap: 4px;">
               <div>Tokens: ${(u.openrouter?.tokens_today || 0).toLocaleString()} today &bull; ${(u.openrouter?.tokens_7d || 0).toLocaleString()} (7d)</div>
               <div>Requests 7d: ${(u.openrouter?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.openrouter?.requests_30d || 0).toLocaleString()}</div>
-              <div>429 Limits: <strong style="color: ${u.openrouter?.status_429_7d > 0 ? '#f87171' : 'var(--text-main)'};">${u.openrouter?.status_429_7d || 0}</strong> &bull; Avg Latency: ${u.openrouter?.avg_latency_ms || 0}ms</div>
-              <div style="margin-top: 8px;">
-                <div style="display: flex; justify-content: space-between; font-size: 0.68rem; font-family: var(--font-mono);">
+              <div>429 Limits: <strong style="color: ${u.openrouter?.status_429_7d > 0 ? 'var(--color-danger)' : 'var(--text-pure)'};">${u.openrouter?.status_429_7d || 0}</strong> &bull; Latency: ${u.openrouter?.avg_latency_ms || 0}ms</div>
+              <div style="margin-top: 6px;">
+                <div style="display: flex; justify-content: space-between; font-size: 12px; font-family: var(--font-mono);">
                   <span>Usage: ${orUsage}</span>
                   <span>Limit: ${orLimit}</span>
                 </div>
@@ -1942,17 +2278,17 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="admin-kpi-card">
             <div class="admin-kpi-label">
               <span>Google Gemini</span>
-              <span class="status-pill status-ready" style="font-size: 0.6rem;">Flash &amp; Lite</span>
+              <span class="badge badge-success">Flash &amp; Lite</span>
             </div>
-            <div class="admin-kpi-value">${(u.gemini?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">req today</span></div>
-            <div class="admin-kpi-sub">
+            <div class="admin-kpi-value">${(u.gemini?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: normal; color: var(--text-muted);">req today</span></div>
+            <div class="admin-kpi-sub" style="display: flex; flex-direction: column; gap: 4px;">
               <div>Tokens: ${(u.gemini?.tokens_today || 0).toLocaleString()} today &bull; ${(u.gemini?.tokens_7d || 0).toLocaleString()} (7d)</div>
               <div>Requests 7d: ${(u.gemini?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.gemini?.requests_30d || 0).toLocaleString()}</div>
-              <div>429 Limits: <strong style="color: ${u.gemini?.status_429_7d > 0 ? '#f87171' : 'var(--text-main)'};">${u.gemini?.status_429_7d || 0}</strong> &bull; Avg Latency: ${u.gemini?.avg_latency_ms || 0}ms</div>
-              <div style="margin-top: 8px;">
-                <div style="display: flex; justify-content: space-between; font-size: 0.68rem; font-family: var(--font-mono);">
-                  <span>Daily Quota: ${gemRem} remaining</span>
-                  <span>Cap: ${gemLimit} req/day</span>
+              <div>429 Limits: <strong style="color: ${u.gemini?.status_429_7d > 0 ? 'var(--color-danger)' : 'var(--text-pure)'};">${u.gemini?.status_429_7d || 0}</strong> &bull; Latency: ${u.gemini?.avg_latency_ms || 0}ms</div>
+              <div style="margin-top: 6px;">
+                <div style="display: flex; justify-content: space-between; font-size: 12px; font-family: var(--font-mono);">
+                  <span>Daily Quota: ${gemRem} left</span>
+                  <span>Cap: ${gemLimit} / day</span>
                 </div>
                 <div class="quota-track"><div class="quota-bar ${gemPct > 80 ? 'danger' : ''}" style="width: ${gemPct}%;"></div></div>
               </div>
@@ -1960,22 +2296,22 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           </div>
 
           <!-- Combined Total -->
-          <div class="admin-kpi-card" style="border-color: #38bdf8;">
+          <div class="admin-kpi-card" style="border-color: var(--color-accent);">
             <div class="admin-kpi-label">
-              <span style="color: #38bdf8;">All-Provider Total</span>
-              <span class="status-pill status-ready" style="font-size: 0.6rem; border-color: #38bdf8; color: #38bdf8;">Combined</span>
+              <span style="color: var(--color-accent);">All-Provider Total</span>
+              <span class="badge badge-accent">Combined</span>
             </div>
-            <div class="admin-kpi-value">${(u.combined?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">req today</span></div>
-            <div class="admin-kpi-sub">
-              <div>Tokens Today: <strong>${(u.combined?.tokens_today || 0).toLocaleString()}</strong> &bull; 7d: ${(u.combined?.tokens_7d || 0).toLocaleString()}</div>
+            <div class="admin-kpi-value">${(u.combined?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: normal; color: var(--text-muted);">req today</span></div>
+            <div class="admin-kpi-sub" style="display: flex; flex-direction: column; gap: 4px;">
+              <div>Tokens: <strong>${(u.combined?.tokens_today || 0).toLocaleString()}</strong> today &bull; ${(u.combined?.tokens_7d || 0).toLocaleString()} (7d)</div>
               <div>Total Requests 7d: ${(u.combined?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.combined?.requests_30d || 0).toLocaleString()}</div>
               <div>Errors 7d: ${(u.combined?.errors_7d || 0).toLocaleString()} &bull; 429 Count: ${(u.combined?.status_429_7d || 0).toLocaleString()}</div>
-              <div style="margin-top: 8px;">
-                <div style="display: flex; justify-content: space-between; font-size: 0.68rem; font-family: var(--font-mono); color: var(--text-dim);">
+              <div style="margin-top: 6px;">
+                <div style="display: flex; justify-content: space-between; font-size: 12px; font-family: var(--font-mono); color: var(--text-muted);">
                   <span>Overall Health</span>
                   <span>${u.combined?.errors_7d > 0 ? 'Degraded Fallbacks' : '100% Cascade Operational'}</span>
                 </div>
-                <div class="quota-track"><div class="quota-bar" style="width: 100%; background: #38bdf8;"></div></div>
+                <div class="quota-track"><div class="quota-bar" style="width: 100%; background: var(--color-accent);"></div></div>
               </div>
             </div>
           </div>
@@ -1994,18 +2330,18 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           const tInfo = tierLabels[tierKey] || { name: tierKey, burn: '', desc: '' };
           let stepsHtml = '';
           (steps || []).forEach((step, idx) => {
-            const modelsList = (step.models || []).map(m => `<span style="display: inline-block; background: #1c1c24; padding: 2px 6px; border-radius: 4px; font-size: 0.64rem; margin: 1px;">${escapeHtml(m)}</span>`).join(' ');
+            const modelsList = (step.models || []).map(m => `<span class="badge" style="font-size: 11px; margin: 2px 2px 2px 0;">${escapeHtml(m)}</span>`).join('');
             stepsHtml += `
               <div class="waterfall-step-card ${idx === 0 ? 'active-step' : ''}">
                 <div class="waterfall-step-header">
-                  <span style="color: ${idx === 0 ? '#38bdf8' : '#a1a1aa'}; font-weight: 600;">Step ${step.step}: ${step.provider.toUpperCase()}</span>
+                  <span style="color: ${idx === 0 ? 'var(--color-accent)' : 'var(--text-pure)'}; font-weight: 600;">Step ${step.step}: ${step.provider.toUpperCase()}</span>
                   <span style="color: var(--text-dim);">${step.avg_latency_ms}ms</span>
                 </div>
-                <div style="margin: 4px 0;">${modelsList}</div>
-                <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim); display: flex; flex-direction: column; gap: 2px;">
-                  <div>Attempts (7d): <strong style="color: #ffffff;">${step.attempts}</strong> &bull; Success: <strong style="color: #34d399;">${step.success}</strong></div>
-                  <div>Fails: <strong style="color: ${step.fails > 0 ? '#f87171' : 'var(--text-dim)'};">${step.fails}</strong> &bull; 429s: <strong style="color: ${step.c429 > 0 ? '#f87171' : 'var(--text-dim)'};">${step.c429}</strong></div>
-                  ${step.last_error ? `<div style="color: #f87171; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Last Err: ${escapeHtml(step.last_error)}</div>` : ''}
+                <div style="margin: 4px 0; display: flex; flex-wrap: wrap;">${modelsList}</div>
+                <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); display: flex; flex-direction: column; gap: 2px;">
+                  <div>Attempts (7d): <strong style="color: var(--text-pure);">${step.attempts}</strong> &bull; Success: <strong style="color: var(--color-success);">${step.success}</strong></div>
+                  <div>Fails: <strong style="color: ${step.fails > 0 ? 'var(--color-danger)' : 'var(--text-muted)'};">${step.fails}</strong> &bull; 429s: <strong style="color: ${step.c429 > 0 ? 'var(--color-danger)' : 'var(--text-muted)'};">${step.c429}</strong></div>
+                  ${step.last_error ? `<div style="color: var(--color-danger); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Last: ${escapeHtml(step.last_error)}</div>` : ''}
                 </div>
               </div>
             `;
@@ -2019,10 +2355,10 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             <div class="waterfall-arrow">&rarr;</div>
             <div class="waterfall-step-card" style="border-style: dashed;">
               <div class="waterfall-step-header">
-                <span style="color: #a1a1aa; font-weight: 600;">Fallback: Local Synthesizer</span>
-                <span style="color: #34d399;">0ms</span>
+                <span style="color: var(--text-pure); font-weight: 600;">Fallback: Local Engine</span>
+                <span style="color: var(--color-success);">0ms</span>
               </div>
-              <div style="font-size: 0.68rem; color: var(--text-dim); margin-top: 4px;">
+              <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px; line-height: 1.4;">
                 Zero-hallucination semantic excerpt extraction directly from verified textbook chunks.
               </div>
             </div>
@@ -2032,10 +2368,10 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             <div class="waterfall-tier-card">
               <div class="waterfall-header">
                 <div>
-                  <strong style="color: #ffffff; font-size: 0.88rem;">${tInfo.name}</strong>
-                  <span style="color: var(--text-dim); font-size: 0.75rem; margin-left: 8px;">${tInfo.desc}</span>
+                  <strong style="color: var(--text-pure); font-size: 14px;">${tInfo.name}</strong>
+                  <span style="color: var(--text-muted); font-size: 13px; margin-left: 8px;">${tInfo.desc}</span>
                 </div>
-                <span class="status-pill status-ready" style="font-size: 0.62rem;">${tInfo.burn}</span>
+                <span class="badge badge-accent">${tInfo.burn}</span>
               </div>
               <div class="waterfall-chain-flow">${stepsHtml}</div>
             </div>
@@ -2053,34 +2389,34 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           groupedTbody.innerHTML = iss.grouped.map(g => `
             <tr>
               <td>
-                <div style="font-weight: 600; color: #ffffff;">${escapeHtml(g.type)}</div>
-                <div style="font-family: var(--font-mono); font-size: 0.65rem; color: #a1a1aa;">${escapeHtml(g.short_error_code)}</div>
+                <div style="font-weight: 600; color: var(--text-pure);">${escapeHtml(g.type)}</div>
+                <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);">${escapeHtml(g.short_error_code)}</div>
               </td>
-              <td><strong style="color: #f87171;">${g.count}</strong></td>
+              <td><strong style="color: var(--color-danger);">${g.count}</strong></td>
               <td>${g.affected_users_count || 0} user(s)</td>
               <td style="color: var(--text-dim);">${(g.last_seen || '').slice(0, 16)}</td>
             </tr>
           `).join('');
         } else {
-          groupedTbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-dim); padding: 20px;">All systems nominal &bull; 0 logged incidents in last 7 days</td></tr>`;
+          groupedTbody.innerHTML = `<tr><td colspan="4" class="empty-state">All systems nominal &bull; 0 logged incidents in last 7 days</td></tr>`;
         }
 
         const usersTbody = document.getElementById('issues-users-tbody');
         if (iss.problem_users && iss.problem_users.length > 0) {
           usersTbody.innerHTML = iss.problem_users.map(u => `
             <tr>
-              <td><span style="font-family: var(--font-mono); color: #38bdf8;">User #${u.user_id}</span></td>
-              <td><strong style="color: #f87171;">${u.issue_count}</strong></td>
-              <td><span style="font-size: 0.65rem; background: #1c1c24; padding: 2px 6px; border-radius: 4px;">${escapeHtml(u.last_type || 'error')}</span></td>
+              <td><span style="font-family: var(--font-mono); color: var(--color-accent);">User #${u.user_id}</span></td>
+              <td><strong style="color: var(--color-danger);">${u.issue_count}</strong></td>
+              <td><span class="badge" style="font-size: 11px;">${escapeHtml(u.last_type || 'error')}</span></td>
               <td style="color: var(--text-dim);">${(u.last_seen || '').slice(0, 16)}</td>
             </tr>
           `).join('');
         } else {
-          usersTbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-dim); padding: 20px;">Zero user accounts experiencing repeated errors.</td></tr>`;
+          usersTbody.innerHTML = `<tr><td colspan="4" class="empty-state">Zero user accounts experiencing repeated errors.</td></tr>`;
         }
 
       } catch (err) {
-        grid.innerHTML = `<div class="admin-kpi-card" style="color: #f87171;">Network error loading AI overview.</div>`;
+        grid.innerHTML = `<div class="admin-kpi-card" style="color: var(--color-danger);">Network error loading AI overview.</div>`;
       }
     }
 
@@ -2091,7 +2427,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
       const tsLabel = document.getElementById('ai-summary-timestamp');
 
       box.style.display = 'block';
-      content.innerHTML = '<div style="color: var(--text-dim); font-family: var(--font-mono);">Generating AI diagnostic reliability summary from telemetry logs (zero PII)...</div>';
+      content.innerHTML = '<div style="color: var(--text-muted); font-family: var(--font-mono); font-size: 13px;">Generating AI diagnostic reliability summary from telemetry logs (zero PII)...</div>';
 
       try {
         const res = await fetch(`/api.php?action=admin_ai_summary&range=${encodeURIComponent(range)}`);
@@ -2100,10 +2436,10 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           tsLabel.textContent = (data.is_cached ? '[Cached] ' : '[Live] ') + (data.created_at || '');
           content.innerHTML = formatMarkdown(data.summary);
         } else {
-          content.innerHTML = `<span style="color: #f87171;">Failed to generate summary: ${escapeHtml(data.error || 'Server error')}</span>`;
+          content.innerHTML = `<span style="color: var(--color-danger);">Failed to generate summary: ${escapeHtml(data.error || 'Server error')}</span>`;
         }
       } catch (err) {
-        content.innerHTML = `<span style="color: #f87171;">Network error generating diagnostic report.</span>`;
+        content.innerHTML = `<span style="color: var(--color-danger);">Network error generating diagnostic report.</span>`;
       }
     }
 
@@ -2119,7 +2455,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         const res = await fetch('/api.php?action=admin_usage');
         const data = await res.json();
         if (!data.success) {
-          kpiGrid.innerHTML = `<div class="admin-kpi-card" style="color: #f87171;">Failed to load usage data: ${escapeHtml(data.error || 'Server error')}</div>`;
+          kpiGrid.innerHTML = `<div class="admin-kpi-card" style="color: var(--color-danger);">Failed to load usage data: ${escapeHtml(data.error || 'Server error')}</div>`;
           return;
         }
 
@@ -2134,7 +2470,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="admin-kpi-card">
             <div class="admin-kpi-label">
               <span>DAU (Daily Active)</span>
-              <span class="status-pill status-ready" style="font-size: 0.6rem;">Last 24h</span>
+              <span class="badge badge-success">Last 24h</span>
             </div>
             <div class="admin-kpi-value">${dau.toLocaleString()}</div>
             <div class="admin-kpi-sub">Unique pseudonymous visitors &amp; users active today</div>
@@ -2143,7 +2479,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="admin-kpi-card">
             <div class="admin-kpi-label">
               <span>WAU (Weekly Active)</span>
-              <span class="status-pill status-ready" style="font-size: 0.6rem;">Last 7d</span>
+              <span class="badge badge-success">Last 7d</span>
             </div>
             <div class="admin-kpi-value">${wau.toLocaleString()}</div>
             <div class="admin-kpi-sub">Distinct active users across the past 7 days</div>
@@ -2152,7 +2488,7 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="admin-kpi-card">
             <div class="admin-kpi-label">
               <span>MAU (Monthly Active)</span>
-              <span class="status-pill status-ready" style="font-size: 0.6rem;">Last 30d</span>
+              <span class="badge badge-success">Last 30d</span>
             </div>
             <div class="admin-kpi-value">${mau.toLocaleString()}</div>
             <div class="admin-kpi-sub">Monthly active user footprint</div>
@@ -2161,9 +2497,9 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
           <div class="admin-kpi-card">
             <div class="admin-kpi-label">
               <span>User Sessions</span>
-              <span class="status-pill status-ready" style="font-size: 0.6rem;">Activity</span>
+              <span class="badge">Activity</span>
             </div>
-            <div class="admin-kpi-value">${(data.sessions_today ?? sess.today ?? 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: 400; color: var(--text-dim);">today</span></div>
+            <div class="admin-kpi-value">${(data.sessions_today ?? sess.today ?? 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: normal; color: var(--text-muted);">today</span></div>
             <div class="admin-kpi-sub">${(data.sessions_30d ?? sess.thirty_days ?? 0).toLocaleString()} sessions (30d)</div>
           </div>
         `;
@@ -2178,24 +2514,24 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
 
         funnelContainer.innerHTML = `
           <div class="funnel-step">
-            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);">Stage 1: Visitor Arrival</div>
-            <div style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; color: #ffffff;">${vCount.toLocaleString()}</div>
-            <div style="font-size: 0.7rem; color: #a1a1aa;">100% of landing audience</div>
+            <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-muted);">Stage 1: Visitor Arrival</div>
+            <div style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; color: var(--text-pure);">${vCount.toLocaleString()}</div>
+            <div style="font-size: 13px; color: var(--text-muted);">100% of landing audience</div>
             <div class="quota-track"><div class="quota-bar" style="width: 100%;"></div></div>
           </div>
 
           <div class="funnel-step">
-            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);">Stage 2: Sign-In / Account Link</div>
-            <div style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; color: #ffffff;">${lCount.toLocaleString()}</div>
-            <div style="font-size: 0.7rem; color: #38bdf8;">${lPct}% conversion from visitor</div>
-            <div class="quota-track"><div class="quota-bar" style="width: ${lPct}%; background: #38bdf8;"></div></div>
+            <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-muted);">Stage 2: Sign-In / Account Link</div>
+            <div style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; color: var(--text-pure);">${lCount.toLocaleString()}</div>
+            <div style="font-size: 13px; color: var(--color-accent);">${lPct}% conversion from visitor</div>
+            <div class="quota-track"><div class="quota-bar" style="width: ${lPct}%; background: var(--color-accent);"></div></div>
           </div>
 
           <div class="funnel-step">
-            <div style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim);">Stage 3: First Inquiry Engaged</div>
-            <div style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; color: #ffffff;">${qCount.toLocaleString()}</div>
-            <div style="font-size: 0.7rem; color: #34d399;">${qPct}% of audience asking questions</div>
-            <div class="quota-track"><div class="quota-bar" style="width: ${qPct}%; background: #34d399;"></div></div>
+            <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-muted);">Stage 3: First Inquiry Engaged</div>
+            <div style="font-family: var(--font-mono); font-size: 1.5rem; font-weight: 600; color: var(--text-pure);">${qCount.toLocaleString()}</div>
+            <div style="font-size: 13px; color: var(--color-success);">${qPct}% of audience asking questions</div>
+            <div class="quota-track"><div class="quota-bar" style="width: ${qPct}%; background: var(--color-success);"></div></div>
           </div>
         `;
 
@@ -2210,16 +2546,16 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             const pct = Math.round((fCount / maxFeat) * 100);
             return `
               <div>
-                <div style="display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 0.72rem; margin-bottom: 3px;">
-                  <span style="color: #ffffff;">${escapeHtml(fName)}</span>
-                  <span style="color: #a1a1aa;">${fCount.toLocaleString()}</span>
+                <div style="display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 12px; margin-bottom: 4px;">
+                  <span style="color: var(--text-pure);">${escapeHtml(fName)}</span>
+                  <span style="color: var(--text-muted);">${fCount.toLocaleString()}</span>
                 </div>
-                <div class="quota-track"><div class="quota-bar" style="width: ${pct}%; background: #a1a1aa;"></div></div>
+                <div class="quota-track"><div class="quota-bar" style="width: ${pct}%; background: var(--color-accent);"></div></div>
               </div>
             `;
           }).join('');
         } else {
-          featList.innerHTML = `<div style="text-align: center; color: var(--text-dim); font-size: 0.75rem; padding: 20px;">No feature usage events recorded yet.</div>`;
+          featList.innerHTML = `<div class="empty-state">No feature usage events recorded yet.</div>`;
         }
 
         // 4. Top Books
@@ -2228,13 +2564,13 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         if (topBooks.length > 0) {
           tbTbody.innerHTML = topBooks.map(b => `
             <tr>
-              <td><strong style="color: #ffffff;">${escapeHtml(b.title)}</strong></td>
-              <td><span style="font-family: var(--font-mono); color: #38bdf8;">${b.count ?? b.inquiries_count ?? 0}</span></td>
+              <td><strong style="color: var(--text-pure);">${escapeHtml(b.title)}</strong></td>
+              <td><span style="font-family: var(--font-mono); color: var(--color-accent);">${b.count ?? b.inquiries_count ?? 0}</span></td>
               <td><span style="font-family: var(--font-mono); color: var(--text-dim);">${b.opens_count ?? '-'}</span></td>
             </tr>
           `).join('');
         } else {
-          tbTbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: var(--text-dim); padding: 16px;">No book activity tracked yet.</td></tr>`;
+          tbTbody.innerHTML = `<tr><td colspan="3" class="empty-state">No book activity tracked yet.</td></tr>`;
         }
 
         // 5. Retention
@@ -2244,17 +2580,17 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         const w1 = ret.w1_pct !== undefined ? `${ret.w1_pct}%` : (ret.day_7 ?? '0%');
         const m1 = ret.m1_pct !== undefined ? `${ret.m1_pct}%` : (ret.day_30 ?? '0%');
         retContainer.innerHTML = `
-          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f1f23; padding-bottom: 8px;">
-            <span style="font-size: 0.75rem; color: #d4d4d8;">1-Day Retention (D1)</span>
-            <strong style="font-family: var(--font-mono); color: #ffffff;">${d1}</strong>
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 8px;">
+            <span style="font-size: 13px; color: var(--text-main);">1-Day Retention (D1)</span>
+            <strong style="font-family: var(--font-mono); color: var(--text-pure);">${d1}</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1f1f23; padding-bottom: 8px;">
-            <span style="font-size: 0.75rem; color: #d4d4d8;">7-Day Retention (W1)</span>
-            <strong style="font-family: var(--font-mono); color: #38bdf8;">${w1}</strong>
+          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-subtle); padding-bottom: 8px;">
+            <span style="font-size: 13px; color: var(--text-main);">7-Day Retention (W1)</span>
+            <strong style="font-family: var(--font-mono); color: var(--color-accent);">${w1}</strong>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span style="font-size: 0.75rem; color: #d4d4d8;">30-Day Retention (M1)</span>
-            <strong style="font-family: var(--font-mono); color: #34d399;">${m1}</strong>
+            <span style="font-size: 13px; color: var(--text-main);">30-Day Retention (M1)</span>
+            <strong style="font-family: var(--font-mono); color: var(--color-success);">${m1}</strong>
           </div>
         `;
 
@@ -2264,21 +2600,21 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         if (timeline.length > 0) {
           tlTbody.innerHTML = timeline.map(ev => {
             const vidShort = ev.vid ? ev.vid.slice(0, 8) + '...' : 'anonymous';
-            const userLabel = ev.user_id ? `<span style="color: #38bdf8;">User #${ev.user_id}</span>` : `<span style="color: var(--text-dim);">Guest (${vidShort})</span>`;
+            const userLabel = ev.user_id ? `<span style="color: var(--color-accent);">User #${ev.user_id}</span>` : `<span style="color: var(--text-dim);">Guest (${vidShort})</span>`;
             return `
               <tr>
-                <td><span style="background: #1c1c24; padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono); color: #ffffff;">${escapeHtml(ev.event_type)}</span></td>
+                <td><span class="badge" style="font-size: 11px;">${escapeHtml(ev.event_type)}</span></td>
                 <td>${userLabel}</td>
                 <td style="color: var(--text-dim);">${(ev.ts || '').slice(11, 19)}</td>
               </tr>
             `;
           }).join('');
         } else {
-          tlTbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: var(--text-dim); padding: 16px;">No recent events recorded.</td></tr>`;
+          tlTbody.innerHTML = `<tr><td colspan="3" class="empty-state">No recent events recorded.</td></tr>`;
         }
 
       } catch (err) {
-        kpiGrid.innerHTML = `<div class="admin-kpi-card" style="color: #f87171;">Network error loading usage analytics.</div>`;
+        kpiGrid.innerHTML = `<div class="admin-kpi-card" style="color: var(--color-danger);">Network error loading usage analytics.</div>`;
       }
     }
 
