@@ -16,7 +16,7 @@ Verbose AI is a full-stack reading and comprehension platform powered by **PHP 8
   - `solving`: Rubik scramble/solve cycle while verifying anti-hallucination grounding.
   - `weaving`: 3-strand plaiting while generating the response.
 - **Failover Waterfall Cascade:**
-  1. **Tier 1:** Google AI Studio (Gemini 1.5 Flash/Pro)
+  1. **Tier 1:** Google AI Studio (Gemini 3.8 Flash / 3.5 Flash-Lite)
   2. **Tier 2:** xAI Grok (`grok-beta`)
   3. **Tier 3:** OpenRouter (Universal Fallback)
 - **Zero Hallucination Guarantee:** Models are strictly bound to verified book chunks with paragraph and chapter citations.
