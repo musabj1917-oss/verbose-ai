@@ -2643,7 +2643,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       if (telebirrBtn) {
         telebirrBtn.disabled = false;
-        telebirrBtn.textContent = 'Verify Receipt';
+        telebirrBtn.textContent = 'Claim Credits';
       }
     }
   });

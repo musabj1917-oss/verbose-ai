@@ -1141,16 +1141,29 @@ class AuthService {
             }
         }
 
-        // Calculate 1 week expiration (7 days from now, or extend if already premium)
-        $now = time();
-        $baseTime = (!empty($user['is_premium']) && !empty($user['premium_expires_at']) && strtotime($user['premium_expires_at']) > $now)
-            ? strtotime($user['premium_expires_at'])
-            : $now;
-        $expiresAt = date('Y-m-d H:i:s', $baseTime + (7 * 86400));
+        // Rate conversion: 1 Birr = 100 Credits (Output Tokens)
+        // If amount >= 100 Birr, activates/extends 1-Week Premium tier AND credits tokens
+        $earnedCredits = (int)round($amount * 100);
+        $isWeeklyPlan = ($amount >= 100.0);
 
-        // Update user to Premium with 50,000 output tokens
-        $upUser = $pdo->prepare("UPDATE users SET is_premium = true, premium_expires_at = ?, quota_credits_total = GREATEST(COALESCE(quota_credits_total, 1000), 50000) WHERE id = ?");
-        $upUser->execute([$expiresAt, $user['id']]);
+        $now = time();
+        $expiresAt = null;
+
+        if ($isWeeklyPlan) {
+            $baseTime = (!empty($user['is_premium']) && !empty($user['premium_expires_at']) && strtotime($user['premium_expires_at']) > $now)
+                ? strtotime($user['premium_expires_at'])
+                : $now;
+            $expiresAt = date('Y-m-d H:i:s', $baseTime + (7 * 86400));
+            // Premium gives 50,000 base + earned credits (at least 10,000 for 100 Birr)
+            $newTotal = max(50000, intval($user['quota_credits_total'] ?? 1000) + $earnedCredits);
+            $upUser = $pdo->prepare("UPDATE users SET is_premium = true, premium_expires_at = ?, quota_credits_total = ? WHERE id = ?");
+            $upUser->execute([$expiresAt, $newTotal, $user['id']]);
+        } else {
+            // Top-up credits without weekly premium status (e.g. 10 Birr = 1,000 credits, 50 Birr = 5,000 credits)
+            $newTotal = intval($user['quota_credits_total'] ?? 1000) + $earnedCredits;
+            $upUser = $pdo->prepare("UPDATE users SET quota_credits_total = ? WHERE id = ?");
+            $upUser->execute([$newTotal, $user['id']]);
+        }
 
         // Record receipt
         $insReceipt = $pdo->prepare("INSERT INTO telebirr_receipts (transaction_id, amount, payer_phone, receiver_phone, verified_via, user_id, user_email, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'claimed')");
@@ -1164,14 +1177,19 @@ class AuthService {
             $email
         ]);
 
+        $msg = $isWeeklyPlan
+            ? "Congratulations! Your Verbose Premium subscription is active for 1 week (100 Birr) and +{$earnedCredits} credits were added."
+            : "Success! +{$earnedCredits} credits added to your account ({$amount} Birr @ 1 Birr = 100 credits).";
+
         return [
             'success' => true,
             'transaction_id' => $cleanTx,
             'amount' => $amount,
-            'is_premium' => true,
+            'earned_credits' => $earnedCredits,
+            'is_premium' => $isWeeklyPlan || !empty($user['is_premium']),
             'premium_expires_at' => $expiresAt,
-            'output_credits' => 50000,
-            'message' => 'Congratulations! Your Verbose Premium subscription is active for 1 week (100 Birr).'
+            'output_credits' => $newTotal,
+            'message' => $msg
         ];
     }
 }
