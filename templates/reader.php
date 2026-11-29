@@ -598,19 +598,18 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
           </div>
 
           <div style="font-size: 0.78rem; line-height: 1.5; color: var(--text-muted); margin-bottom: 12px;">
-            Transfer Birr to Telebirr phone <strong><?= htmlspecialchars(Config::get('TELEBIRR_RECEIVER_PHONE') ?: '092452450') ?></strong> (e.g. <strong>10 Birr</strong> = 1,000 credits, <strong>100 Birr</strong> = 1-Week Premium, <strong>400 Birr</strong> = 4-Week Premium), then enter your official Telebirr <strong>Transaction ID</strong> below or attach a receipt screenshot.
+            Transfer Birr to Telebirr phone <strong><?= htmlspecialchars(Config::get('TELEBIRR_RECEIVER_PHONE') ?: Config::get('TELEBIRR_PHONE') ?: 'Configured Telebirr Account') ?></strong> (e.g. <strong>10 Birr</strong> = 1,000 credits, <strong>100 Birr</strong> = 1-Week Premium, <strong>400 Birr</strong> = 4-Week Premium), then enter your official Telebirr <strong>Transaction ID</strong> below or attach a receipt screenshot.
           </div>
 
           <form id="telebirr-verify-form" style="display: flex; flex-direction: column; gap: 8px;">
             <div style="display: flex; gap: 8px;">
-              <input type="text" id="telebirr-tx-input" placeholder="Telebirr Transaction ID (e.g. DET12345678)" required style="flex: 1; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-medium); background: var(--bg-surface); color: var(--text-main); font-family: var(--font-mono); font-size: 0.82rem; text-transform: uppercase;">
-              <input type="number" id="telebirr-amount-input" placeholder="Amount (ETB)" min="1" step="1" style="width: 110px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-medium); background: var(--bg-surface); color: var(--text-main); font-family: var(--font-mono); font-size: 0.82rem;">
+              <input type="text" id="telebirr-tx-input" placeholder="Telebirr Transaction ID (e.g. DET12345678)" style="flex: 1; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-medium); background: var(--bg-surface); color: var(--text-main); font-family: var(--font-mono); font-size: 0.82rem; text-transform: uppercase;">
               <button type="submit" id="btn-verify-telebirr" class="mcp-btn-primary" style="padding: 8px 16px; white-space: nowrap; font-size: 0.8rem; background: #ffd166; color: #000; border-color: #ffd166; font-weight: 600;">Claim</button>
             </div>
             <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.72rem; color: var(--text-dim);">
               <label style="cursor: pointer; display: flex; align-items: center; gap: 5px;">
                 <input type="file" id="telebirr-receipt-file" accept="image/*" style="display: none;">
-                <span id="telebirr-file-label" style="text-decoration: underline;">📷 Attach receipt screenshot (optional auto-OCR)</span>
+                <span id="telebirr-file-label" style="text-decoration: underline;">📷 Attach receipt screenshot (auto-OCR)</span>
               </label>
               <span>100 ETB = 1 Wk &bull; 400 ETB = 4 Wks</span>
             </div>

@@ -230,18 +230,26 @@ if ($action === 'set_tier') {
     exit;
 }
 if ($action === 'verify_telebirr') {
-    $rawInput = file_get_contents('php://input');
-    $input = json_decode($rawInput, true) ?: [];
-    $txId = trim($input['transaction_id'] ?? $input['tx_id'] ?? '');
-    $receiptImage = $input['receipt_image'] ?? $input['image'] ?? null;
-    $amount = floatval($input['amount'] ?? 0.0);
-    $email = AuthService::getCurrentUser();
-    if (!$email) {
-        echo json_encode(['success' => false, 'error' => 'Please sign in to upgrade to Premium.']);
-        exit;
+    try {
+        $rawInput = file_get_contents('php://input');
+        $input = json_decode($rawInput, true) ?: [];
+        $txId = trim($input['transaction_id'] ?? $input['tx_id'] ?? '');
+        $receiptImage = $input['receipt_image'] ?? $input['image'] ?? null;
+        $claimedAmount = floatval($input['amount'] ?? 0.0);
+        $email = AuthService::getCurrentUser();
+        if (!$email) {
+            echo json_encode(['success' => false, 'error' => 'Please sign in to upgrade to Premium.']);
+            exit;
+        }
+        $res = AuthService::verifyAndActivateTelebirr($txId, $email, $receiptImage, $claimedAmount);
+        echo json_encode($res);
+    } catch (Throwable $t) {
+        error_log("verify_telebirr error: " . $t->getMessage());
+        echo json_encode([
+            'success' => false,
+            'error' => 'An unexpected server error occurred while verifying your payment. Please try again.'
+        ]);
     }
-    $res = AuthService::verifyAndActivateTelebirr($txId, $email, $receiptImage, $amount);
-    echo json_encode($res);
     exit;
 }
 if ($action === 'analyze_photo') {

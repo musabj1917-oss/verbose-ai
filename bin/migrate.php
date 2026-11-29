@@ -109,7 +109,40 @@ $queries = [
         CONSTRAINT uq_user_vid UNIQUE (user_id, vid)
     );",
     "CREATE INDEX IF NOT EXISTS idx_uv_links_vid ON user_visitor_links(vid);",
-    "CREATE INDEX IF NOT EXISTS idx_uv_links_user ON user_visitor_links(user_id);"
+    "CREATE INDEX IF NOT EXISTS idx_uv_links_user ON user_visitor_links(user_id);",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id VARCHAR(255);",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS name VARCHAR(255);",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(50) DEFAULT 'local';",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_unlimited BOOLEAN DEFAULT false;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS quota_credits_total INT DEFAULT 1000;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS quota_credits_used INT DEFAULT 0;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS selected_tier VARCHAR(20) DEFAULT 'medium';",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN DEFAULT false;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS premium_expires_at TIMESTAMP WITH TIME ZONE;",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(50);",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL;",
+    "CREATE TABLE IF NOT EXISTS telebirr_receipts (
+        id SERIAL PRIMARY KEY,
+        transaction_id VARCHAR(100) UNIQUE NOT NULL,
+        amount NUMERIC(10,2) NOT NULL,
+        payer_phone VARCHAR(50),
+        receiver_phone VARCHAR(50),
+        payment_date VARCHAR(100),
+        verified_via VARCHAR(50) DEFAULT 'portal',
+        receipt_image TEXT,
+        raw_details TEXT,
+        user_id INT REFERENCES users(id),
+        user_email VARCHAR(255),
+        status VARCHAR(50) DEFAULT 'claimed',
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );",
+    "ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS verified_via VARCHAR(50) DEFAULT 'portal';",
+    "ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS receipt_image TEXT;",
+    "ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS raw_details TEXT;",
+    "ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS payment_date VARCHAR(100);",
+    "ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'claimed';",
+    "CREATE INDEX IF NOT EXISTS idx_telebirr_tx ON telebirr_receipts(transaction_id);"
 ];
 
 foreach ($queries as $idx => $sql) {
