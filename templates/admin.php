@@ -47,6 +47,7 @@ $vectorPct = $totalChunks > 0 ? round(($embeddedChunks / $totalChunks) * 100, 1)
 $geminiConfigured = !empty(Config::get('GEMINI_API_KEY'));
 $groqConfigured = !empty(Config::get('GROQ_API_KEY'));
 $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
+$nvidiaConfigured = !empty(Config::get('NVIDIA_API_KEY')) || !empty(Config::get('NIM_API_KEY'));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -1230,6 +1231,10 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             <span style="color: var(--text-dim);"><?= $groqConfigured ? 'ONLINE' : 'UNSET' ?></span>
           </div>
           <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-pure); display: flex; justify-content: space-between;">
+            <span>NVIDIA NIM Engine</span>
+            <span style="color: var(--text-dim);"><?= $nvidiaConfigured ? 'ONLINE' : 'UNSET' ?></span>
+          </div>
+          <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-pure); display: flex; justify-content: space-between;">
             <span>OpenRouter Cluster</span>
             <span style="color: var(--text-dim);"><?= $openrouterConfigured ? 'ONLINE' : 'UNSET' ?></span>
           </div>
@@ -1526,6 +1531,19 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             <div class="diag-card-desc">Ultra-fast hardware token inference. Synthesizes grounded answers strictly based on verified book citations.</div>
             <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 8px;">
               Cadence: ~300 tokens/sec &bull; Temp 0.2
+            </div>
+          </div>
+
+          <!-- NVIDIA NIM Engine -->
+          <div class="diag-card">
+            <div class="diag-card-header">
+              <span>NVIDIA NIM Engine</span>
+              <span class="badge <?= $nvidiaConfigured ? 'badge-success' : 'badge-danger' ?>"><?= $nvidiaConfigured ? 'READY' : 'UNCONFIGURED' ?></span>
+            </div>
+            <div class="diag-card-title">NVIDIA NIM &bull; Nemotron 70B / Llama 70B</div>
+            <div class="diag-card-desc">High-throughput GPU inference microservices. Enterprise-grade execution of Llama-3.1-Nemotron, Llama-3.3-70B, and DeepSeek R1 models.</div>
+            <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 8px;">
+              Cadence: Enterprise NIM &bull; integrate.api.nvidia.com
             </div>
           </div>
 
@@ -2209,8 +2227,9 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         const u = data.usage || {};
         const q = data.quotas || {};
 
-        // 1. Render Provider Grid (Groq, OpenRouter, Gemini, Combined)
+        // 1. Render Provider Grid (Groq, NVIDIA NIM, OpenRouter, Gemini, Combined)
         const groqQuota = q.groq || {};
+        const nvQuota = q.nvidia || {};
         const orQuota = q.openrouter || {};
         const gemQuota = q.gemini || {};
 
@@ -2219,6 +2238,11 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
         const groqPct = (groqQuota.limit_requests && groqQuota.remaining_requests) 
           ? Math.max(0, Math.min(100, Math.round((1 - (groqQuota.remaining_requests / groqQuota.limit_requests)) * 100))) 
           : 5;
+
+        const nvLimit = nvQuota.limit_requests || 1000;
+        const nvUsed = nvQuota.used_requests || 0;
+        const nvRem = nvQuota.remaining_requests !== undefined ? nvQuota.remaining_requests : Math.max(0, nvLimit - nvUsed);
+        const nvPct = Math.max(0, Math.min(100, Math.round((nvUsed / nvLimit) * 100)));
 
         const orUsage = orQuota.usage ? '$' + Number(orQuota.usage).toFixed(2) : '$0.00';
         const orLimit = orQuota.limit ? '$' + Number(orQuota.limit).toFixed(2) : 'Active';
@@ -2240,6 +2264,39 @@ $openrouterConfigured = !empty(Config::get('OPENROUTER_API_KEY'));
             </div>
             <div class="admin-kpi-value">${(u.groq?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: normal; color: var(--text-muted);">req today</span></div>
             <div class="admin-kpi-sub" style="display: flex; flex-direction: column; gap: 4px;">
+              <div>Tokens: ${(u.groq?.tokens_today || 0).toLocaleString()} today &bull; ${(u.groq?.tokens_7d || 0).toLocaleString()} (7d)</div>
+              <div>Requests 7d: ${(u.groq?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.groq?.requests_30d || 0).toLocaleString()}</div>
+              <div>429 Limits: <strong style="color: ${u.groq?.status_429_7d > 0 ? 'var(--color-danger)' : 'var(--text-pure)'};">${u.groq?.status_429_7d || 0}</strong> &bull; Latency: ${u.groq?.avg_latency_ms || 0}ms</div>
+              <div style="margin-top: 6px;">
+                <div style="display: flex; justify-content: space-between; font-size: 12px; font-family: var(--font-mono);">
+                  <span>Rem: ${groqRemReq}</span>
+                  <span>Limit: ${groqLimitReq}</span>
+                </div>
+                <div class="quota-track"><div class="quota-bar ${groqPct > 80 ? 'danger' : ''}" style="width: ${groqPct}%;"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- NVIDIA NIM -->
+          <div class="admin-kpi-card">
+            <div class="admin-kpi-label">
+              <span>NVIDIA NIM</span>
+              <span class="badge badge-success">Enterprise</span>
+            </div>
+            <div class="admin-kpi-value">${(u.nvidia?.requests_today || 0).toLocaleString()} <span style="font-size: 0.85rem; font-weight: normal; color: var(--text-muted);">req today</span></div>
+            <div class="admin-kpi-sub" style="display: flex; flex-direction: column; gap: 4px;">
+              <div>Tokens: ${(u.nvidia?.tokens_today || 0).toLocaleString()} today &bull; ${(u.nvidia?.tokens_7d || 0).toLocaleString()} (7d)</div>
+              <div>Requests 7d: ${(u.nvidia?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.nvidia?.requests_30d || 0).toLocaleString()}</div>
+              <div>429 Limits: <strong style="color: ${u.nvidia?.status_429_7d > 0 ? 'var(--color-danger)' : 'var(--text-pure)'};">${u.nvidia?.status_429_7d || 0}</strong> &bull; Latency: ${u.nvidia?.avg_latency_ms || 0}ms</div>
+              <div style="margin-top: 6px;">
+                <div style="display: flex; justify-content: space-between; font-size: 12px; font-family: var(--font-mono);">
+                  <span>Daily Quota: ${nvRem} left</span>
+                  <span>Cap: ${nvLimit} / day</span>
+                </div>
+                <div class="quota-track"><div class="quota-bar ${nvPct > 80 ? 'danger' : ''}" style="width: ${nvPct}%;"></div></div>
+              </div>
+            </div>
+          </div>
               <div>Tokens: ${(u.groq?.tokens_today || 0).toLocaleString()} today &bull; ${(u.groq?.tokens_7d || 0).toLocaleString()} (7d)</div>
               <div>Requests 7d: ${(u.groq?.requests_7d || 0).toLocaleString()} &bull; 30d: ${(u.groq?.requests_30d || 0).toLocaleString()}</div>
               <div>429 Limits: <strong style="color: ${u.groq?.status_429_7d > 0 ? 'var(--color-danger)' : 'var(--text-pure)'};">${u.groq?.status_429_7d || 0}</strong> &bull; Latency: ${u.groq?.avg_latency_ms || 0}ms</div>

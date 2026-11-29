@@ -44,18 +44,18 @@ class AIService {
             [
                 'step' => 1,
                 'provider' => 'groq',
-                'models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'],
+                'models' => ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
                 'temperature' => 0.3,
                 'max_tokens' => 6000,
                 'stream_models' => ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b']
             ],
             [
                 'step' => 2,
-                'provider' => 'openrouter',
-                'models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct'],
+                'provider' => 'nvidia',
+                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'nvidia/nemotron-3-ultra-550b-a55b'],
                 'temperature' => 0.3,
                 'max_tokens' => 6000,
-                'stream_models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct', 'deepseek/deepseek-chat']
+                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct']
             ],
             [
                 'step' => 3,
@@ -64,6 +64,14 @@ class AIService {
                 'temperature' => 0.3,
                 'max_tokens' => 6000,
                 'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']
+            ],
+            [
+                'step' => 4,
+                'provider' => 'openrouter',
+                'models' => ['nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'google/gemma-4-31b-it:free', 'meta-llama/llama-3.3-70b-instruct'],
+                'temperature' => 0.3,
+                'max_tokens' => 6000,
+                'stream_models' => ['nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'google/gemma-4-31b-it:free', 'deepseek/deepseek-chat']
             ]
         ],
         self::TIER_MEDIUM => [
@@ -77,6 +85,14 @@ class AIService {
             ],
             [
                 'step' => 2,
+                'provider' => 'nvidia',
+                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct', 'meta/llama-3.1-8b-instruct'],
+                'temperature' => 0.4,
+                'max_tokens' => 4096,
+                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct']
+            ],
+            [
+                'step' => 3,
                 'provider' => 'gemini',
                 'models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'],
                 'temperature' => 0.4,
@@ -84,12 +100,12 @@ class AIService {
                 'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']
             ],
             [
-                'step' => 3,
+                'step' => 4,
                 'provider' => 'openrouter',
-                'models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct'],
+                'models' => ['nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-31b-it:free', 'meta-llama/llama-3.3-70b-instruct'],
                 'temperature' => 0.4,
                 'max_tokens' => 4096,
-                'stream_models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct']
+                'stream_models' => ['nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-31b-it:free', 'meta-llama/llama-3.3-70b-instruct']
             ]
         ],
         self::TIER_LIGHT => [
@@ -103,6 +119,14 @@ class AIService {
             ],
             [
                 'step' => 2,
+                'provider' => 'nvidia',
+                'models' => ['meta/llama-3.1-8b-instruct', 'nvidia/llama-3.1-nemotron-70b-instruct'],
+                'temperature' => 0.5,
+                'max_tokens' => 4096,
+                'stream_models' => ['meta/llama-3.1-8b-instruct', 'nvidia/llama-3.1-nemotron-70b-instruct']
+            ],
+            [
+                'step' => 3,
                 'provider' => 'gemini',
                 'models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'],
                 'temperature' => 0.5,
@@ -110,12 +134,12 @@ class AIService {
                 'stream_models' => ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']
             ],
             [
-                'step' => 3,
+                'step' => 4,
                 'provider' => 'openrouter',
-                'models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct'],
+                'models' => ['nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-31b-it:free', 'meta-llama/llama-3.3-70b-instruct'],
                 'temperature' => 0.5,
                 'max_tokens' => 4096,
-                'stream_models' => ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'meta-llama/llama-3.3-70b-instruct']
+                'stream_models' => ['nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-31b-it:free', 'meta-llama/llama-3.3-70b-instruct']
             ]
         ]
     ];
@@ -372,7 +396,7 @@ class AIService {
 
         // 1. Provider usage across today, 7d, 30d
         $usageStats = [];
-        foreach (['groq', 'openrouter', 'gemini', 'combined'] as $p) {
+        foreach (['groq', 'nvidia', 'openrouter', 'gemini', 'combined'] as $p) {
             $usageStats[$p] = [
                 'requests_today' => 0, 'requests_7d' => 0, 'requests_30d' => 0,
                 'tokens_today' => 0, 'tokens_7d' => 0, 'tokens_30d' => 0,
@@ -446,6 +470,17 @@ class AIService {
 
         // OpenRouter quota
         $orQuota = self::fetchOpenRouterQuota();
+
+        // NVIDIA NIM quota
+        $nvidiaLimit = intval(Config::get('NVIDIA_DAILY_LIMIT') ?: 1000);
+        $nvidiaUsedToday = $usageStats['nvidia']['requests_today'];
+        $nvidiaRemaining = max(0, $nvidiaLimit - $nvidiaUsedToday);
+        $nvidiaQuota = [
+            'limit_requests' => $nvidiaLimit,
+            'remaining_requests' => $nvidiaRemaining,
+            'used_requests' => $nvidiaUsedToday,
+            'pct_used' => $nvidiaLimit > 0 ? round(($nvidiaUsedToday / $nvidiaLimit) * 100, 1) : 0
+        ];
 
         // Gemini quota
         $geminiLimit = intval(Config::get('GEMINI_DAILY_LIMIT') ?: 1500);
@@ -550,6 +585,7 @@ class AIService {
             'usage' => $usageStats,
             'quotas' => [
                 'groq' => $groqQuota,
+                'nvidia' => $nvidiaQuota,
                 'openrouter' => $orQuota,
                 'gemini' => $geminiQuota
             ],
@@ -728,11 +764,13 @@ class AIService {
     private $geminiApiKey;
     private $groqApiKey;
     private $openRouterApiKey;
+    private $nvidiaApiKey;
 
     public function __construct() {
         $this->geminiApiKey = Config::get('GEMINI_API_KEY');
         $this->groqApiKey = Config::get('GROQ_API_KEY') ?: Config::get('GROK_API_KEY');
         $this->openRouterApiKey = Config::get('OPENROUTER_API_KEY');
+        $this->nvidiaApiKey = Config::get('NVIDIA_API_KEY') ?: Config::get('NIM_API_KEY');
     }
 
     /**
@@ -763,6 +801,12 @@ class AIService {
         $r = strtolower((string)$raw);
         if (strpos($r, 'vision') !== false || strpos($r, 'vl') !== false || strpos($r, 'omni') !== false) {
             return "Verbose {$tierLabel} Vision";
+        }
+        if (strpos($r, 'nemotron') !== false) {
+            return "Verbose {$tierLabel} Nemotron";
+        }
+        if (strpos($r, 'nvidia') !== false || strpos($r, 'nim') !== false) {
+            return "Verbose {$tierLabel} NIM";
         }
         if (strpos($r, 'r1') !== false || strpos($r, 'deepseek') !== false || strpos($r, 'think') !== false) {
             return "Verbose {$tierLabel} Deep Thinker";
@@ -885,7 +929,52 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             }
         }
 
-        // 2. Fallback to OpenRouter Vision (free vision models with safe token limit)
+        // 2. NVIDIA NIM Vision (Enterprise Llama 3.2 Vision)
+        if (!empty($this->nvidiaApiKey)) {
+            $url = "https://integrate.api.nvidia.com/v1/chat/completions";
+            $nvVisionModels = ['meta/llama-3.2-11b-vision-instruct'];
+            foreach ($nvVisionModels as $model) {
+                $payload = [
+                    'model' => $model,
+                    'messages' => [
+                        ['role' => 'system', 'content' => $systemInstruction],
+                        [
+                            'role' => 'user',
+                            'content' => [
+                                ['type' => 'text', 'text' => $query],
+                                ['type' => 'image_url', 'image_url' => ['url' => $imageDataUrl]]
+                            ]
+                        ]
+                    ],
+                    'temperature' => 0.1,
+                    'max_tokens' => 2000
+                ];
+                $headers = [
+                    'Content-Type: application/json; charset=utf-8',
+                    'Authorization: Bearer ' . $this->nvidiaApiKey
+                ];
+                $res = $this->httpPost($url, $payload, $headers);
+                if (empty($res['success']) || !isset($res['data']['choices'][0]['message'])) {
+                    $attempts[] = 'NVIDIA ' . $model . ': ' . self::briefVisionError($res);
+                }
+                if ($res['success'] && isset($res['data']['choices'][0]['message']['content'])) {
+                    $ans = trim($res['data']['choices'][0]['message']['content']);
+                    if (!empty($ans)) {
+                        return [
+                            'success' => true,
+                            'transcription' => $ans,
+                            'answer' => $ans,
+                            'tier' => $tier,
+                            'provider' => self::getCustomModelName($model, $tier, 'vision'),
+                            'model' => $model,
+                            'resolution' => $resolutionNote
+                        ];
+                    }
+                }
+            }
+        }
+
+        // 3. Fallback to OpenRouter Vision (free vision models with safe token limit)
         if (!empty($this->openRouterApiKey)) {
             $url = "https://openrouter.ai/api/v1/chat/completions";
             foreach ($orModels as $model) {
@@ -1017,6 +1106,13 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                     $response['attempts'] = $attempts;
                     return $wrapAnswer($response, 'groq');
                 }
+            } elseif ($provider === 'nvidia' && !empty($this->nvidiaApiKey)) {
+                $response = $this->callNvidiaModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $activeTools, $bookId, $tier, $userId, $attempts);
+                if (!empty($response['success'])) {
+                    $response['serving_step'] = $step['step'];
+                    $response['attempts'] = $attempts;
+                    return $wrapAnswer($response, 'nvidia');
+                }
             } elseif ($provider === 'openrouter' && !empty($this->openRouterApiKey)) {
                 $includeReasoning = ($tier === self::TIER_PRO);
                 $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $includeReasoning, $activeTools, $bookId, $tier, $userId, $attempts);
@@ -1095,20 +1191,29 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             $temp = $step['temperature'] ?? 0.4;
             $maxTok = $step['max_tokens'] ?? 4096;
 
-            if ($provider === 'openrouter' && !empty($this->openRouterApiKey)) {
-                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $activeTools, $bookId, $tier, $userId, $attempts);
-                if (!empty($response['success'])) {
-                    $response['serving_step'] = $step['step'];
-                    $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
-                    $response['tier'] = $tier;
-                    $response['attempts'] = $attempts;
-                    return $response;
-                }
-            } elseif ($provider === 'groq' && !empty($this->groqApiKey)) {
+            if ($provider === 'groq' && !empty($this->groqApiKey)) {
                 $response = $this->callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $activeTools, $bookId, $tier, $userId, $attempts);
                 if (!empty($response['success'])) {
                     $response['serving_step'] = $step['step'];
                     $response['provider'] = self::getCustomModelName($response['model'] ?? 'groq', $tier, 'thinker');
+                    $response['tier'] = $tier;
+                    $response['attempts'] = $attempts;
+                    return $response;
+                }
+            } elseif ($provider === 'nvidia' && !empty($this->nvidiaApiKey)) {
+                $response = $this->callNvidiaStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $activeTools, $bookId, $tier, $userId, $attempts);
+                if (!empty($response['success'])) {
+                    $response['serving_step'] = $step['step'];
+                    $response['provider'] = self::getCustomModelName($response['model'] ?? 'nvidia', $tier, 'thinker');
+                    $response['tier'] = $tier;
+                    $response['attempts'] = $attempts;
+                    return $response;
+                }
+            } elseif ($provider === 'openrouter' && !empty($this->openRouterApiKey)) {
+                $response = $this->callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history, $streamModels, $activeTools, $bookId, $tier, $userId, $attempts);
+                if (!empty($response['success'])) {
+                    $response['serving_step'] = $step['step'];
+                    $response['provider'] = self::getCustomModelName($response['model'] ?? 'openrouter', $tier, 'thinker');
                     $response['tier'] = $tier;
                     $response['attempts'] = $attempts;
                     return $response;
@@ -2460,6 +2565,406 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'attempts' => $attempts];
     }
 
+    private function callNvidiaModels($systemPrompt, $userPrompt, $history = [], array $models = ['nvidia/llama-3.1-nemotron-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
+        $url = "https://integrate.api.nvidia.com/v1/chat/completions";
+        $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
+        $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
+
+        foreach ($models as $model) {
+            $payload = [
+                'model' => $model,
+                'temperature' => $temperature,
+                'max_tokens' => $maxTokens,
+                'messages' => $messages
+            ];
+            if (!empty($openAiTools)) {
+                $payload['tools'] = $openAiTools;
+                $payload['tool_choice'] = 'auto';
+            }
+
+            $headers = [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $this->nvidiaApiKey
+            ];
+            $res = $this->httpPost($url, $payload, $headers);
+            $httpCode = $res['code'] ?? 0;
+            $latencyMs = $res['latency_ms'] ?? 0;
+            $tokensIn = $res['tokens_in'] ?? 0;
+            $tokensOut = $res['tokens_out'] ?? 0;
+            $errSnippet = substr($res['error'] ?? '', 0, 200);
+
+            if ($httpCode === 429) {
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => 429,
+                    'finish_reason' => 'rate_limited',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Rate limit exceeded (429)'
+                ];
+                error_log("Verbose AI attempt failure: [nvidia/{$model}] HTTP 429: {$errSnippet}");
+                self::logAIUsage('nvidia', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
+                self::logIssue($userId, 'rate_limited', 'HTTP_429_NVIDIA', "NVIDIA model {$model} rate limit");
+                continue;
+            } elseif ($httpCode === 402 || $httpCode === 403) {
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'auth_or_credit_error',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: "NVIDIA NIM auth/credit error ({$httpCode})"
+                ];
+                error_log("Verbose AI attempt failure: [nvidia/{$model}] HTTP {$httpCode}: {$errSnippet}");
+                self::logAIUsage('nvidia', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, "http_{$httpCode}");
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_NVIDIA", "NVIDIA model {$model} auth/credit failure");
+                continue;
+            } elseif (!empty($res['is_timeout'])) {
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'timeout',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => "Timed out after {$latencyMs}ms"
+                ];
+                error_log("Verbose AI attempt failure: [nvidia/{$model}] timed out after {$latencyMs}ms");
+                self::logAIUsage('nvidia', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
+                self::logIssue($userId, 'timeout', 'TIMEOUT_NVIDIA', "NVIDIA model {$model} timed out after {$latencyMs}ms");
+                continue;
+            } elseif (!$res['success']) {
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'error',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: "API error {$httpCode}"
+                ];
+                error_log("Verbose AI attempt failure: [nvidia/{$model}] HTTP {$httpCode}: {$errSnippet}");
+                $errType = "http_{$httpCode}";
+                self::logAIUsage('nvidia', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_NVIDIA", "NVIDIA model {$model} failed: {$errSnippet}");
+                continue;
+            }
+
+            self::logAIUsage('nvidia', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
+
+            $finishReason = $res['data']['choices'][0]['finish_reason'] ?? 'stop';
+            $msg = $res['data']['choices'][0]['message'] ?? null;
+            if (!empty($msg['tool_calls'])) {
+                require_once __DIR__ . '/MCPService.php';
+                $mcp = new MCPService();
+                $executedCalls = [];
+                $stepMessages = $messages;
+                $stepMessages[] = $msg;
+
+                foreach ($msg['tool_calls'] as $tc) {
+                    $toolName = $tc['function']['name'] ?? '';
+                    $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
+                    try {
+                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
+                        $executedCalls[] = $dispatchResult;
+                        $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
+                    } catch (Throwable $e) {
+                        $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
+                        $resStr = json_encode(['error' => $e->getMessage()]);
+                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
+                    }
+                    $stepMessages[] = [
+                        'role' => 'tool',
+                        'tool_call_id' => $tc['id'],
+                        'content' => $resStr
+                    ];
+                }
+
+                $synthPayload = [
+                    'model' => $model,
+                    'temperature' => $temperature,
+                    'max_tokens' => $maxTokens,
+                    'messages' => $stepMessages
+                ];
+                $synthRes = $this->httpPost($url, $synthPayload, $headers);
+                $summary = !empty($synthRes['answer']) ? $synthRes['answer'] : self::summarizeToolResults($executedCalls);
+
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn + ($synthRes['tokens_in'] ?? 0),
+                    'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
+                    'error' => null
+                ];
+                return [
+                    'success' => true,
+                    'answer' => $summary,
+                    'model' => $model,
+                    'tool_calls' => $executedCalls
+                ];
+            }
+
+            $content = trim($res['answer'] ?? '');
+            if (!empty($content)) {
+                if (self::isDegenerateRepetition($content)) {
+                    $attempts[] = [
+                        'provider' => 'nvidia',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => 'repetition_loop',
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => 'Degenerate repetition loop detected in model output'
+                    ];
+                    error_log("Verbose AI attempt failure: [nvidia/{$model}] Degenerate repetition loop detected");
+                    continue;
+                }
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null
+                ];
+                return [
+                    'success' => true,
+                    'answer' => $content,
+                    'model' => $model,
+                    'tool_calls' => []
+                ];
+            } else {
+                $emptyReason = ($finishReason === 'length')
+                    ? 'Empty content: max_tokens exhausted during reasoning (finish_reason=length)'
+                    : "Empty content returned by model (finish_reason={$finishReason})";
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $emptyReason
+                ];
+                error_log("Verbose AI attempt failure: [nvidia/{$model}] {$emptyReason}");
+                self::logIssue($userId, 'empty_content', 'FINISH_REASON_' . strtoupper($finishReason), "NVIDIA {$model} empty content: {$emptyReason}");
+                continue;
+            }
+        }
+        return ['success' => false, 'error' => 'All NVIDIA models failed', 'attempts' => $attempts];
+    }
+
+    private function callNvidiaStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['nvidia/llama-3.1-nemotron-70b-instruct'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
+        $url = "https://integrate.api.nvidia.com/v1/chat/completions";
+        $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
+        $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
+
+        foreach ($models as $model) {
+            $accumulated = "";
+            $toolCalls = [];
+            $meta = [];
+            $payload = [
+                'model' => $model,
+                'temperature' => 0.4,
+                'max_tokens' => 4096,
+                'stream' => true,
+                'messages' => $messages
+            ];
+            if (!empty($openAiTools)) {
+                $payload['tools'] = $openAiTools;
+                $payload['tool_choice'] = 'auto';
+            }
+
+            $headers = [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $this->nvidiaApiKey
+            ];
+            $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated, $toolCalls, $meta);
+            $httpCode = $meta['http_code'] ?? 0;
+            $latencyMs = $meta['latency_ms'] ?? 0;
+            $tokensIn = 0;
+            $tokensOut = (int)ceil(strlen($accumulated) / 4);
+            $finishReason = $meta['finish_reason'] ?? 'stop';
+            $errSnippet = substr($meta['error'] ?? '', 0, 200);
+
+            if ($httpCode === 429) {
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => 429,
+                    'finish_reason' => 'rate_limited',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: 'Rate limit exceeded (429)'
+                ];
+                error_log("Verbose AI attempt failure: [nvidia_stream/{$model}] HTTP 429: {$errSnippet}");
+                self::logAIUsage('nvidia', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
+                self::logIssue($userId, 'rate_limited', 'HTTP_429_NVIDIA_STREAM', "NVIDIA stream {$model} rate limit");
+                continue;
+            } elseif ($httpCode === 402 || $httpCode === 403) {
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'auth_or_credit_error',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: "NVIDIA auth/credit error ({$httpCode})"
+                ];
+                error_log("Verbose AI attempt failure: [nvidia_stream/{$model}] HTTP {$httpCode}: {$errSnippet}");
+                self::logAIUsage('nvidia', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, "http_{$httpCode}");
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_NVIDIA_STREAM", "NVIDIA stream {$model} auth failure");
+                continue;
+            } elseif (!empty($meta['is_timeout'])) {
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'timeout',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => "Timed out after {$latencyMs}ms"
+                ];
+                error_log("Verbose AI attempt failure: [nvidia_stream/{$model}] timed out");
+                self::logAIUsage('nvidia', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
+                self::logIssue($userId, 'timeout', 'TIMEOUT_NVIDIA_STREAM', "NVIDIA stream {$model} timed out");
+                continue;
+            } elseif (!$res) {
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => 'error',
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $errSnippet ?: "Stream error {$httpCode}"
+                ];
+                error_log("Verbose AI attempt failure: [nvidia_stream/{$model}] HTTP {$httpCode}: {$errSnippet}");
+                $errType = "http_{$httpCode}";
+                self::logAIUsage('nvidia', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
+                self::logIssue($userId, 'model_error', "HTTP_{$httpCode}_NVIDIA_STREAM", "NVIDIA stream {$model} failed: {$errSnippet}");
+                continue;
+            }
+
+            self::logAIUsage('nvidia', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
+
+            if (!empty($toolCalls)) {
+                require_once __DIR__ . '/MCPService.php';
+                $mcp = new MCPService();
+                $executedCalls = [];
+                $stepMessages = $messages;
+                $stepMessages[] = [
+                    'role' => 'assistant',
+                    'content' => null,
+                    'tool_calls' => $toolCalls
+                ];
+
+                foreach ($toolCalls as $tc) {
+                    $toolName = $tc['function']['name'] ?? '';
+                    $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
+                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
+                    try {
+                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
+                        $executedCalls[] = $dispatchResult;
+                        $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
+                    } catch (Throwable $e) {
+                        $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
+                        $resStr = json_encode(['error' => $e->getMessage()]);
+                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
+                    }
+                    $stepMessages[] = [
+                        'role' => 'tool',
+                        'tool_call_id' => $tc['id'],
+                        'content' => $resStr
+                    ];
+                }
+
+                $synthPayload = [
+                    'model' => $model,
+                    'temperature' => 0.4,
+                    'max_tokens' => 4096,
+                    'stream' => true,
+                    'messages' => $stepMessages
+                ];
+                $synthAccumulated = "";
+                $synthToolCalls = [];
+                $this->httpStream($url, $synthPayload, $headers, $onToken, $synthAccumulated, $synthToolCalls);
+                $finalText = !empty($synthAccumulated) ? $synthAccumulated : self::summarizeToolResults($executedCalls);
+                if (empty($synthAccumulated) && is_callable($onToken)) {
+                    $onToken($finalText);
+                }
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut + (int)ceil(strlen($synthAccumulated) / 4),
+                    'error' => null
+                ];
+                return [
+                    'success' => true,
+                    'answer' => $finalText,
+                    'model' => $model,
+                    'tool_calls' => $executedCalls
+                ];
+            }
+
+            if (!empty($accumulated)) {
+                if (self::isDegenerateRepetition($accumulated)) {
+                    $attempts[] = [
+                        'provider' => 'nvidia',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => 'repetition_loop',
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => 'Degenerate repetition loop detected in stream output'
+                    ];
+                    error_log("Verbose AI attempt failure: [nvidia_stream/{$model}] Degenerate repetition loop detected");
+                    continue;
+                }
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null
+                ];
+                return [
+                    'success' => true,
+                    'answer' => $accumulated,
+                    'model' => $model,
+                    'tool_calls' => []
+                ];
+            } else {
+                $emptyReason = ($finishReason === 'length')
+                    ? 'Empty stream content: max_tokens exhausted during reasoning (finish_reason=length)'
+                    : "Empty stream accumulated from model";
+                $attempts[] = [
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => $httpCode ?: 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => $emptyReason
+                ];
+                error_log("Verbose AI attempt failure: [nvidia_stream/{$model}] {$emptyReason}");
+                continue;
+            }
+        }
+        return ['success' => false, 'attempts' => $attempts];
+    }
+
     private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $contents = [];
         if (!empty($history) && is_array($history)) {
@@ -3088,9 +3593,33 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             }
         }
 
-        // 2. OpenRouter (Llama 3.3 70B)
+        // 2. NVIDIA NIM Fast Inference (Nemotron 70B / Llama 3.3 70B)
+        if (!empty($this->nvidiaApiKey)) {
+            $nvModels = ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct', 'meta/llama-3.1-8b-instruct'];
+            foreach ($nvModels as $model) {
+                $payload = [
+                    'model' => $model,
+                    'temperature' => 0.2,
+                    'max_tokens' => 3500,
+                    'messages' => $messages,
+                    'response_format' => ['type' => 'json_object']
+                ];
+                $headers = [
+                    'Content-Type: application/json',
+                    'Authorization: Bearer ' . $this->nvidiaApiKey
+                ];
+                $res = $this->httpPost("https://integrate.api.nvidia.com/v1/chat/completions", $payload, $headers);
+                if ($res['success'] && !empty($res['data']['choices'][0]['message']['content'])) {
+                    $raw = trim($res['data']['choices'][0]['message']['content']);
+                    $parsed = $this->parseJsonFromLlmResponse($raw);
+                    if ($parsed !== null) return $parsed;
+                }
+            }
+        }
+
+        // 3. OpenRouter (Nemotron Lightning / Gemma / Llama 70B)
         if (!empty($this->openRouterApiKey)) {
-            $orModels = ['meta-llama/llama-3.3-70b-instruct'];
+            $orModels = ['nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-31b-it:free', 'meta-llama/llama-3.3-70b-instruct'];
             foreach ($orModels as $model) {
                 $payload = [
                     'model' => $model,
@@ -3114,7 +3643,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             }
         }
 
-        // 3. Gemini models
+        // 4. Gemini models
         if (!empty($this->geminiApiKey)) {
             $geminiModels = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
             foreach ($geminiModels as $model) {
