@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="strix-verification" content="strix-verify-b73d3c8de782ddebd77ba3d0bc5d1f18">
   <title>Verbose AI — Sign In</title>
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">

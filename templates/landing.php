@@ -32,6 +32,7 @@ if ($pdo) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="Verbose AI — Zero-Hallucination Literary Intelligence Architecture with Vercel vgpu 3D WebGPU engine, Neon pgvector, and cascading AI waterfall.">
+  <meta name="strix-verification" content="strix-verify-b73d3c8de782ddebd77ba3d0bc5d1f18">
   <title>Verbose AI — Zero-Hallucination Literary Intelligence</title>
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
