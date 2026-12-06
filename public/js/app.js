@@ -197,6 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
         state.selectedTier = tier;
         clusterButtons.forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
+        window.VerboseMascot?.setThemeAccent(tier);
 
         if (tier === 'pro') window.SFX?.playBlip(880, 0.05);
         else if (tier === 'medium') window.SFX?.playBlip(660, 0.04);
@@ -917,6 +918,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (attachedImagePill) attachedImagePill.style.display = 'inline-flex';
         window.SFX?.playBlip(880, 0.05);
+        window.VerboseMascot?.onPhotoAttached();
         updateSendButtonState();
         promptInput?.focus();
       };
@@ -941,7 +943,16 @@ document.addEventListener('DOMContentLoaded', () => {
       updateSendButtonState();
       promptInput.style.height = 'auto';
       promptInput.style.height = Math.min(promptInput.scrollHeight, 140) + 'px';
+      window.VerboseMascot?.onTyping(promptInput.value, promptInput);
     });
+  });
+
+  promptInput?.addEventListener('focus', () => {
+    window.VerboseMascot?.onPromptFocus();
+  });
+
+  promptInput?.addEventListener('blur', () => {
+    window.VerboseMascot?.onPromptBlur();
   });
 
   promptInput?.addEventListener('keydown', (e) => {
@@ -1036,6 +1047,7 @@ document.addEventListener('DOMContentLoaded', () => {
     attachedBookLabel.textContent = `Book: ${book.title}`;
     attachedBookPill.style.display = 'inline-flex';
     window.SFX?.playBlip(840, 0.05);
+    window.VerboseMascot?.onBookSelected(book.title);
     if (window.VerboseTracker && book) {
       window.VerboseTracker.track('book_open', {
         book_id: book.id,
@@ -1279,6 +1291,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     messagesContainer.appendChild(aiRow);
     scrollCanvasToBottom();
+    window.VerboseMascot?.onSend(aiRow, aiBubble);
 
     let inlineOrb = null;
     if (window.ThinkingOrb) {
@@ -1337,6 +1350,7 @@ document.addEventListener('DOMContentLoaded', () => {
         `;
         window.SFX?.playBlip(320, 0.08);
         updateQuotaDisplay();
+        window.VerboseMascot?.onErrorOrReset();
         return;
       }
 
@@ -1391,6 +1405,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // Finalize message display without cursor
       aiBubble.innerHTML = formatMarkdown(fullAnswer);
       window.SFX?.playReplyChime();
+      window.VerboseMascot?.onComplete(aiBubble);
 
       // Render interactive study artifacts (flashcards, tests) directly in the message flow
       if (toolCalls && toolCalls.length > 0) {
@@ -1451,6 +1466,7 @@ document.addEventListener('DOMContentLoaded', () => {
       inlineOrb?.destroy();
       contemplationBadge.style.display = 'none';
       aiBubble.textContent = 'Error contacting Verbose AI server. Please verify your connection.';
+      window.VerboseMascot?.onErrorOrReset();
     } finally {
       window.app3DBackground?.setState('idle');
       state.isGenerating = false;
@@ -1714,6 +1730,7 @@ document.addEventListener('DOMContentLoaded', () => {
         displayedText += chunk;
         container.innerHTML = formatMarkdown(displayedText) + '<span class="streaming-cursor"></span>';
         scrollCanvasToBottom();
+        window.VerboseMascot?.onWritingToken(container);
 
         // Optional mechanical sound tick on burst
         tickCounter++;
@@ -1904,6 +1921,7 @@ document.addEventListener('DOMContentLoaded', () => {
       listening = true;
       micBtn.classList.add('listening');
       micBtn.title = 'Listening… (tap to stop)';
+      window.VerboseMascot?.onMicState(true);
     };
     recog.onresult = (e) => {
       let interim = '', final = '';
@@ -1918,10 +1936,12 @@ document.addEventListener('DOMContentLoaded', () => {
       listening = false;
       micBtn.classList.remove('listening');
       micBtn.title = 'Voice input';
+      window.VerboseMascot?.onMicState(false);
     };
     recog.onerror = (e) => {
       listening = false;
       micBtn.classList.remove('listening');
+      window.VerboseMascot?.onMicState(false);
       error_log && console.warn('STT error:', e.error);
     };
   })();
@@ -2626,13 +2646,52 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Telebirr Premium & Credit Verification Handler (100 Birr = 1 Wk, 400 Birr = 4 Wks)
+  // Telebirr Premium & Credit Verification Handler (Target Checkout Flow)
   const telebirrForm = document.getElementById('telebirr-verify-form');
   const telebirrInput = document.getElementById('telebirr-tx-input');
+  const telebirrExpectedInput = document.getElementById('telebirr-expected-amount');
+  const telebirrAmountDisplay = document.getElementById('telebirr-amount-display');
+  const telebirrPhoneText = document.getElementById('telebirr-phone-text');
+  const btnCopyTelebirrPhone = document.getElementById('btn-copy-telebirr-phone');
   const telebirrFileInput = document.getElementById('telebirr-receipt-file');
   const telebirrFileLabel = document.getElementById('telebirr-file-label');
   const telebirrBtn = document.getElementById('btn-verify-telebirr');
   const telebirrStatus = document.getElementById('telebirr-status-msg');
+
+  // Package selector radio change handler
+  const pkgRadios = document.querySelectorAll('input[name="telebirr-pkg"]');
+  pkgRadios.forEach((radio) => {
+    radio.addEventListener('change', () => {
+      const val = radio.value;
+      if (telebirrExpectedInput) telebirrExpectedInput.value = val;
+      if (telebirrAmountDisplay) telebirrAmountDisplay.textContent = `${val} ETB`;
+      document.querySelectorAll('.telebirr-plan-opt').forEach((opt) => {
+        const r = opt.querySelector('input[type="radio"]');
+        if (r && r.checked) {
+          opt.style.borderColor = '#ffd166';
+          opt.style.background = 'rgba(255,209,102,0.08)';
+        } else {
+          opt.style.borderColor = 'var(--border-medium)';
+          opt.style.background = 'var(--bg-surface)';
+        }
+      });
+    });
+  });
+
+  // Copy recipient phone
+  btnCopyTelebirrPhone?.addEventListener('click', () => {
+    const phone = telebirrPhoneText?.textContent.trim();
+    if (phone) {
+      navigator.clipboard.writeText(phone).then(() => {
+        btnCopyTelebirrPhone.textContent = 'Copied!';
+        btnCopyTelebirrPhone.style.color = '#7be87b';
+        setTimeout(() => {
+          btnCopyTelebirrPhone.textContent = 'Copy';
+          btnCopyTelebirrPhone.style.color = 'var(--text-dim)';
+        }, 2000);
+      });
+    }
+  });
 
   let attachedReceiptBase64 = null;
 
@@ -2661,6 +2720,8 @@ document.addEventListener('DOMContentLoaded', () => {
   telebirrForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const txId = telebirrInput?.value.trim().toUpperCase() || '';
+    const expectedAmt = parseFloat(telebirrExpectedInput?.value || '100');
+
     if (!txId && !attachedReceiptBase64) {
       if (telebirrStatus) {
         telebirrStatus.style.display = 'block';
@@ -2677,7 +2738,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (telebirrStatus) {
       telebirrStatus.style.display = 'block';
       telebirrStatus.style.color = '#ffd166';
-      telebirrStatus.textContent = 'Verifying Telebirr payment' + (txId ? ' ' + txId : '') + '...';
+      telebirrStatus.textContent = 'Verifying Telebirr reference ' + (txId || '') + ' (' + expectedAmt + ' ETB)...';
     }
 
     try {
@@ -2686,6 +2747,7 @@ document.addEventListener('DOMContentLoaded', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           transaction_id: txId,
+          expected_amount: expectedAmt,
           receipt_image: attachedReceiptBase64
         })
       });
@@ -2714,12 +2776,21 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (data && data.success) {
-        if (telebirrStatus) {
-          telebirrStatus.style.color = '#7be87b';
-          telebirrStatus.textContent = data.message || 'Payment verified successfully!';
+        if (data.pending) {
+          if (telebirrStatus) {
+            telebirrStatus.style.color = '#ffd166';
+            telebirrStatus.textContent = data.message || 'Payment reference queued for manual admin review.';
+          }
+          window.SFX?.playReplyChime?.();
+          setTimeout(() => { window.location.reload(); }, 3500);
+        } else {
+          if (telebirrStatus) {
+            telebirrStatus.style.color = '#7be87b';
+            telebirrStatus.textContent = data.message || 'Payment verified successfully!';
+          }
+          window.SFX?.playReplyChime?.();
+          setTimeout(() => { window.location.reload(); }, 1800);
         }
-        window.SFX?.playReplyChime?.();
-        setTimeout(() => { window.location.reload(); }, 1800);
       } else {
         if (telebirrStatus) {
           telebirrStatus.style.color = '#ff7b7b';
@@ -2735,7 +2806,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       if (telebirrBtn) {
         telebirrBtn.disabled = false;
-        telebirrBtn.textContent = 'Claim';
+        telebirrBtn.textContent = 'Submit Claim';
       }
     }
   });

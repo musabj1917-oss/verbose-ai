@@ -1,0 +1,41 @@
+/* ==========================================================================
+   Verbose AI — Pure HTML5 Canvas Owl Mascot Layer
+   ========================================================================== */
+
+.verbose-mascot-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 60;
+  display: block;
+}
+
+.verbose-mascot-hitarea {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 72px;
+  height: 72px;
+  z-index: 61;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+.verbose-mascot-hitarea:focus-visible {
+  outline: 1px dashed rgba(0, 240, 255, 0.65);
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verbose-mascot-canvas {
+    opacity: 0.94;
+  }
+}
