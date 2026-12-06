@@ -31,6 +31,12 @@ if ($uri === '/favicon.ico') {
     exit;
 }
 
+if ($uri === '/healthz') {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['status' => 'ok']);
+    exit;
+}
+
 // API endpoints
 if ($uri === '/api' || $uri === '/api.php') {
     require __DIR__ . '/api.php';

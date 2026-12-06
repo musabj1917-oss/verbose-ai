@@ -1,0 +1,13 @@
+.git
+.github
+.env
+.env.example
+data/
+scratch/
+thinking-orbs-src/
+tests/
+build-output/
+*.log
+vercel.json
+api/
+README.md

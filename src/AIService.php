@@ -999,7 +999,7 @@ class AIService {
                 $headers = [
                     'Content-Type: application/json; charset=utf-8',
                     'Authorization: Bearer ' . $this->openRouterApiKey,
-                    'HTTP-Referer: https://verboseai.vercel.app',
+                    'HTTP-Referer: ' . Config::get('APP_URL', 'https://verboseai.vercel.app'),
                     'X-Title: Verbose AI Vision'
                 ];
                 $res = $this->httpPost($url, $payload, $headers);
@@ -1196,7 +1196,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                 $headers = [
                     'Content-Type: application/json; charset=utf-8',
                     'Authorization: Bearer ' . $this->openRouterApiKey,
-                    'HTTP-Referer: https://verboseai.vercel.app',
+                    'HTTP-Referer: ' . Config::get('APP_URL', 'https://verboseai.vercel.app'),
                     'X-Title: Verbose AI Vision'
                 ];
                 $res = $this->httpPost($url, $payload, $headers);
@@ -2366,7 +2366,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             $headers = [
                 'Content-Type: application/json',
                 'Authorization: Bearer ' . $this->openRouterApiKey,
-                'HTTP-Referer: https://verboseai.vercel.app',
+                'HTTP-Referer: ' . Config::get('APP_URL', 'https://verboseai.vercel.app'),
                 'X-Title: Verbose AI'
             ];
             $res = $this->httpPost($url, $payload, $headers);
@@ -2593,7 +2593,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             $headers = [
                 'Content-Type: application/json',
                 'Authorization: Bearer ' . $this->openRouterApiKey,
-                'HTTP-Referer: https://verboseai.vercel.app',
+                'HTTP-Referer: ' . Config::get('APP_URL', 'https://verboseai.vercel.app'),
                 'X-Title: Verbose AI'
             ];
             $res = $this->httpStream($url, $payload, $headers, $onToken, $accumulated, $toolCalls, $meta);
@@ -3850,7 +3850,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 $headers = [
                     'Content-Type: application/json',
                     'Authorization: Bearer ' . $this->openRouterApiKey,
-                    'HTTP-Referer: https://verboseai.vercel.app',
+                    'HTTP-Referer: ' . Config::get('APP_URL', 'https://verboseai.vercel.app'),
                     'X-Title: Verbose AI'
                 ];
                 $res = $this->httpPost("https://openrouter.ai/api/v1/chat/completions", $payload, $headers);
