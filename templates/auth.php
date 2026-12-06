@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/mascot.css">
   <style>
     .auth-page-wrap {
       width: 100vw;
@@ -592,6 +593,7 @@ GOOGLE_REDIRECT_URI=http://localhost:8080/auth/google/callback</div>
     }
   </script>
   <script src="/js/tracker.js"></script>
+  <script src="/js/mascot.js"></script>
 <div style="position:fixed;right:14px;bottom:8px;z-index:50;font:12px/1.4 system-ui,sans-serif;opacity:.75"><a href="/privacy" style="color:#9ca3af;margin-right:10px">Privacy</a><a href="/terms" style="color:#9ca3af">Terms</a></div>
 </body>
 </html>

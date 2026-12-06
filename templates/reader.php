@@ -585,34 +585,70 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
           </div>
         </div>
 
-        <!-- Telebirr Premium & Credit Top-up Card (1 Birr = 100 Credits) -->
+        <!-- Telebirr Premium & Credit Top-up Card (Target Checkout Flow) -->
+        <?php $telebirrPhone = htmlspecialchars(Config::get('TELEBIRR_RECEIVER_PHONE') ?: Config::get('TELEBIRR_PHONE') ?: '092452450'); ?>
         <div class="telebirr-upgrade-card" style="margin-top: 16px; padding: 16px; border-radius: 12px; background: rgba(255, 209, 102, 0.05); border: 1px solid rgba(255, 209, 102, 0.25);">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
             <div style="display: flex; align-items: center; gap: 8px;">
               <span style="font-size: 1.2rem; color: #ffd166;">★</span>
               <div>
-                <div style="font-weight: 600; font-size: 0.92rem; color: #ffd166;">Telebirr Credits & Premium Top-up</div>
-                <div style="font-size: 0.75rem; color: var(--text-dim);"><strong>1 Birr = 100 Output Credits</strong> • 100 Birr = 1-Week Premium (50k+ tokens)</div>
+                <div style="font-weight: 600; font-size: 0.92rem; color: #ffd166;">Telebirr Premium & Deposit Checkout</div>
+                <div style="font-size: 0.74rem; color: var(--text-dim);">Instant verification via Ethio Telecom or manual review queue</div>
               </div>
             </div>
-            <span style="font-family: var(--font-mono); font-weight: 700; font-size: 0.85rem; color: #ffd166; padding: 3px 8px; border-radius: 4px; background: rgba(255,209,102,0.12);">1 ETB = 100 pt</span>
+            <span style="font-family: var(--font-mono); font-weight: 700; font-size: 0.8rem; color: #ffd166; padding: 3px 8px; border-radius: 4px; background: rgba(255,209,102,0.12);">1 ETB = 100 pt</span>
           </div>
 
-          <div style="font-size: 0.78rem; line-height: 1.5; color: var(--text-muted); margin-bottom: 12px;">
-            Transfer Birr to Telebirr phone <strong><?= htmlspecialchars(Config::get('TELEBIRR_RECEIVER_PHONE') ?: Config::get('TELEBIRR_PHONE') ?: 'Configured Telebirr Account') ?></strong> (e.g. <strong>10 Birr</strong> = 1,000 credits, <strong>100 Birr</strong> = 1-Week Premium, <strong>400 Birr</strong> = 4-Week Premium), then enter your official Telebirr <strong>Transaction ID</strong> below or attach a receipt screenshot.
+          <!-- Step 1: Select Deposit Package -->
+          <div style="font-size: 0.74rem; font-weight: 600; text-transform: uppercase; color: var(--text-dim); margin-bottom: 6px; letter-spacing: 0.03em;">Step 1: Select Deposit Amount</div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px;">
+            <label class="telebirr-plan-opt" style="cursor: pointer; padding: 10px; border-radius: 8px; border: 1.5px solid #ffd166; background: rgba(255,209,102,0.08); display: flex; flex-direction: column; gap: 2px;">
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                <span style="font-weight: 700; font-size: 0.88rem; color: #ffd166;">100 ETB</span>
+                <input type="radio" name="telebirr-pkg" value="100" checked style="accent-color: #ffd166;">
+              </div>
+              <span style="font-size: 0.72rem; color: var(--text-main);">1-Week Premium</span>
+              <span style="font-size: 0.68rem; color: var(--text-dim);">+10,000 Output Credits</span>
+            </label>
+            <label class="telebirr-plan-opt" style="cursor: pointer; padding: 10px; border-radius: 8px; border: 1px solid var(--border-medium); background: var(--bg-surface); display: flex; flex-direction: column; gap: 2px;">
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                <span style="font-weight: 700; font-size: 0.88rem; color: #ffd166;">400 ETB</span>
+                <input type="radio" name="telebirr-pkg" value="400" style="accent-color: #ffd166;">
+              </div>
+              <span style="font-size: 0.72rem; color: var(--text-main);">4-Week Premium</span>
+              <span style="font-size: 0.68rem; color: var(--text-dim);">+40,000 Output Credits</span>
+            </label>
           </div>
 
+          <!-- Step 2: Payment Instructions & Recipient Display -->
+          <div style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-medium); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 0.78rem;">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+              <span style="color: var(--text-muted);">Send exactly:</span>
+              <strong id="telebirr-amount-display" style="color: #ffd166; font-size: 0.95rem; font-family: var(--font-mono);">100 ETB</strong>
+            </div>
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <span style="color: var(--text-muted);">Telebirr Recipient:</span>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <strong id="telebirr-phone-text" style="color: var(--text-main); font-family: var(--font-mono);"><?= $telebirrPhone ?></strong>
+                <button type="button" id="btn-copy-telebirr-phone" style="padding: 2px 7px; font-size: 0.68rem; border-radius: 4px; border: 1px solid var(--border-medium); background: var(--bg-surface); color: var(--text-dim); cursor: pointer;" title="Copy Phone Number">Copy</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 3: Transaction ID and Receipt Form -->
+          <div style="font-size: 0.74rem; font-weight: 600; text-transform: uppercase; color: var(--text-dim); margin-bottom: 6px; letter-spacing: 0.03em;">Step 2: Enter Transaction ID</div>
           <form id="telebirr-verify-form" style="display: flex; flex-direction: column; gap: 8px;">
+            <input type="hidden" id="telebirr-expected-amount" value="100">
             <div style="display: flex; gap: 8px;">
-              <input type="text" id="telebirr-tx-input" placeholder="Telebirr Transaction ID (e.g. DET12345678)" style="flex: 1; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-medium); background: var(--bg-surface); color: var(--text-main); font-family: var(--font-mono); font-size: 0.82rem; text-transform: uppercase;">
-              <button type="submit" id="btn-verify-telebirr" class="mcp-btn-primary" style="padding: 8px 16px; white-space: nowrap; font-size: 0.8rem; background: #ffd166; color: #000; border-color: #ffd166; font-weight: 600;">Claim</button>
+              <input type="text" id="telebirr-tx-input" placeholder="Telebirr Reference (e.g. DET12345678)" required pattern="[A-Za-z0-9]{5,35}" style="flex: 1; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-medium); background: var(--bg-surface); color: var(--text-main); font-family: var(--font-mono); font-size: 0.82rem; text-transform: uppercase;">
+              <button type="submit" id="btn-verify-telebirr" class="mcp-btn-primary" style="padding: 8px 16px; white-space: nowrap; font-size: 0.8rem; background: #ffd166; color: #000; border-color: #ffd166; font-weight: 600;">Submit Claim</button>
             </div>
             <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.72rem; color: var(--text-dim);">
               <label style="cursor: pointer; display: flex; align-items: center; gap: 5px;">
                 <input type="file" id="telebirr-receipt-file" accept="image/*" style="display: none;">
-                <span id="telebirr-file-label" style="text-decoration: underline;">📷 Attach receipt screenshot (auto-OCR)</span>
+                <span id="telebirr-file-label" style="text-decoration: underline;">📷 Attach receipt screenshot (for instant OCR or manual review)</span>
               </label>
-              <span>100 ETB = 1 Wk &bull; 400 ETB = 4 Wks</span>
+              <span>Replay Protected</span>
             </div>
           </form>
           <div id="telebirr-status-msg" style="margin-top: 8px; font-size: 0.76rem; display: none;"></div>
@@ -634,6 +670,7 @@ $displayName = htmlspecialchars($userName ?: 'Guest');
   <script src="/js/vgpu-background.js"></script>
   <script src="/js/starfield.js"></script>
   <script src="/js/tracker.js"></script>
+  <script src="/js/mascot.js"></script>
   <script src="/js/app.js"></script>
 <div style="position:fixed;right:14px;bottom:8px;z-index:50;font:12px/1.4 system-ui,sans-serif;opacity:.75"><a href="/privacy" style="color:#9ca3af;margin-right:10px">Privacy</a><a href="/terms" style="color:#9ca3af">Terms</a></div>
 </body>
