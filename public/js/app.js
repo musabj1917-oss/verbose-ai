@@ -1332,6 +1332,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const data = await res.json();
 
+      if (res.status === 401 && data.login_required) {
+        window.location.assign('/login');
+        return;
+      }
+
       if (data.quota_exceeded) {
         inlineOrb?.destroy();
         contemplationBadge.style.display = 'none';
