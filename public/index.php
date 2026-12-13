@@ -31,11 +31,6 @@ if ($uri === '/favicon.ico') {
     exit;
 }
 
-<<<<<<< HEAD
-if ($uri === '/healthz') {
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['status' => 'ok']);
-=======
 // AI Discovery & Crawlability: robots.txt
 if ($uri === '/robots.txt') {
     header('Content-Type: text/plain; charset=utf-8');
@@ -60,11 +55,10 @@ if ($uri === '/sitemap.xml') {
     exit;
 }
 
-// AI Discovery & Crawlability: healthz
+// Health check endpoint
 if ($uri === '/healthz') {
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['status' => 'ok']);
->>>>>>> 74378ca (AI Searchability & Discovery: robots.txt, sitemap.xml, llms.txt, JSON-LD, public search API)
     exit;
 }
 

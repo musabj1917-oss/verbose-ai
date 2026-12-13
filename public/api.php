@@ -264,6 +264,7 @@ if ($action === 'verify_telebirr') {
 }
 if ($action === 'analyze_photo') {
     // Guest daily usage limit check
+    $tier = AIService::normalizeTier($_GET['tier'] ?? 'medium');
     $currentUser = AuthService::getCurrentUserProfile();
     $userEmail = $currentUser['email'] ?? AuthService::getCurrentUser();
     if (!$userEmail) {
@@ -286,7 +287,7 @@ if ($action === 'analyze_photo') {
     $input = json_decode($rawInput, true) ?: [];
     $image = $input['image'] ?? null;
     $query = trim($input['query'] ?? $input['prompt'] ?? '');
-    $tier = AIService::normalizeTier($input['tier'] ?? 'medium');
+    $tier = AIService::normalizeTier($input['tier'] ?? $tier);
     $bookId = $input['book_id'] ?? null;
 
     $currentUser = AuthService::getCurrentUserProfile();
@@ -704,6 +705,7 @@ if ($action === 'admin_purge_analytics') {
 
 if ($action === 'query' || $action === 'scan_image') {
     // Guest daily usage limit check
+    $tier = AIService::normalizeTier($_GET['tier'] ?? 'medium');
     $currentUser = AuthService::getCurrentUserProfile();
     $userEmail = $currentUser['email'] ?? AuthService::getCurrentUser();
     if (!$userEmail) {
@@ -729,7 +731,7 @@ if ($action === 'query' || $action === 'scan_image') {
     $mode = $input['mode'] ?? 'ask';
     $stream = !empty($input['stream']) || isset($_GET['stream']);
     $history = is_array($input['history'] ?? null) ? $input['history'] : [];
-    $tier = AIService::normalizeTier($input['tier'] ?? 'medium');
+    $tier = AIService::normalizeTier($input['tier'] ?? $tier);
 
     $currentUser = AuthService::getCurrentUserProfile();
     $userEmail = $currentUser['email'] ?? AuthService::getCurrentUser();

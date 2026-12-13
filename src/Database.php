@@ -269,6 +269,14 @@ class Database {
             $pdo->exec("ALTER TABLE book_chunks ADD COLUMN IF NOT EXISTS owner_id INT");
             $pdo->exec("CREATE INDEX IF NOT EXISTS idx_book_chunks_visibility ON book_chunks(visibility)");
             $pdo->exec("CREATE INDEX IF NOT EXISTS idx_book_chunks_owner ON book_chunks(owner_id)");
+
+            // Unique index for guest_usage ON CONFLICT clause
+            $pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_guest_usage_unique ON guest_usage(ip_address, action_type, usage_date)");
+
+            // Telebirr receipt admin review columns
+            $pdo->exec("ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS admin_approved_by VARCHAR(255)");
+            $pdo->exec("ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS admin_approved_at TIMESTAMP WITH TIME ZONE");
+            $pdo->exec("ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS admin_note TEXT");
         } catch (Exception $e) {
             error_log("Failed to ensure search schema: " . $e->getMessage());
         }
