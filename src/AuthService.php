@@ -72,8 +72,25 @@ class AuthService {
                     user_id INT REFERENCES users(id),
                     user_email VARCHAR(255),
                     status VARCHAR(50) DEFAULT 'claimed',
+                    admin_approved_by VARCHAR(255),
+                    admin_approved_at TIMESTAMP WITH TIME ZONE,
+                    admin_note TEXT,
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
                 );
+                CREATE INDEX IF NOT EXISTS idx_telebirr_status ON telebirr_receipts(status);
+                CREATE INDEX IF NOT EXISTS idx_telebirr_user_email ON telebirr_receipts(user_email);
+
+                CREATE TABLE IF NOT EXISTS guest_usage (
+                    id SERIAL PRIMARY KEY,
+                    ip_address VARCHAR(64) NOT NULL,
+                    action_type VARCHAR(32) NOT NULL,
+                    usage_date DATE NOT NULL DEFAULT CURRENT_DATE,
+                    turn_count INT DEFAULT 0,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_guest_usage_ip_date ON guest_usage(ip_address, usage_date);
+                CREATE INDEX IF NOT EXISTS idx_guest_usage_action ON guest_usage(action_type);
                 ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS verified_via VARCHAR(50) DEFAULT 'portal';
                 ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS receipt_image TEXT;
                 ALTER TABLE telebirr_receipts ADD COLUMN IF NOT EXISTS raw_details TEXT;
@@ -756,6 +773,88 @@ class AuthService {
     }
 
     /**
+     * Daily guest usage limit by IP address
+     */
+    const GUEST_DAILY_LIMIT = 10;
+
+    /**
+     * Check if guest IP is within daily usage limit for a given action type.
+     * Covers: query, scan_image, analyze_photo
+     */
+    public static function checkGuestAllowed(string $ip, string $actionType): array {
+        $allowedActions = ['query', 'scan_image', 'analyze_photo'];
+        if (!in_array($actionType, $allowedActions, true)) {
+            return ['allowed' => true, 'remaining' => self::GUEST_DAILY_LIMIT];
+        }
+
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return ['allowed' => true, 'remaining' => self::GUEST_DAILY_LIMIT];
+        }
+
+        try {
+            $stmt = $pdo->prepare("
+                SELECT turn_count FROM guest_usage
+                WHERE ip_address = ? AND action_type = ? AND usage_date = CURRENT_DATE
+                LIMIT 1
+            ");
+            $stmt->execute([$ip, $actionType]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            $used = intval($row['turn_count'] ?? 0);
+            $remaining = max(0, self::GUEST_DAILY_LIMIT - $used);
+
+            $limit = self::GUEST_DAILY_LIMIT;
+            if ($used >= $limit) {
+                return [
+                    'allowed' => false,
+                    'remaining' => 0,
+                    'error' => 'Daily guest limit (' . $used . '/' . $limit . ') reached for ' . $actionType . '. Please sign in to continue.'
+                ];
+            }
+
+            return ['allowed' => true, 'remaining' => $remaining];
+        } catch (Exception $e) {
+            error_log("checkGuestAllowed error: " . $e->getMessage());
+            return ['allowed' => true, 'remaining' => self::GUEST_DAILY_LIMIT];
+        }
+    }
+
+    /**
+     * Increment guest usage counter for IP + action + date
+     */
+    public static function incrementGuestUsage(string $ip, string $actionType): void {
+        $allowedActions = ['query', 'scan_image', 'analyze_photo'];
+        if (!in_array($actionType, $allowedActions, true)) {
+            return;
+        }
+
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return;
+        }
+
+        try {
+            $pdo->beginTransaction();
+
+            $stmt = $pdo->prepare("
+                INSERT INTO guest_usage (ip_address, action_type, usage_date, turn_count)
+                VALUES (?, ?, CURRENT_DATE, 1)
+                ON CONFLICT (ip_address, action_type, usage_date)
+                DO UPDATE SET turn_count = guest_usage.turn_count + 1, updated_at = CURRENT_TIMESTAMP
+            ");
+            $stmt->execute([$ip, $actionType]);
+
+            $pdo->commit();
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log("incrementGuestUsage error: " . $e->getMessage());
+        }
+    }
+
+    /**
      * Backward-compatible alias for pre-flight check
      */
     public static function deductCredits(?string $email, string $tier): array {
@@ -894,7 +993,7 @@ class AuthService {
     /**
      * Client IP address extraction
      */
-    private static function getClientIp(): string {
+    public static function getClientIp(): string {
         if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
             return $_SERVER['HTTP_CF_CONNECTING_IP'];
         }
@@ -1514,7 +1613,7 @@ Rules:
         }
 
         // Requirement 7: User phone binding check
-        $claimStatus = 'claimed';
+        $claimStatus = ($verifiedVia === 'image_ocr') ? 'pending' : 'claimed';
         $userPhone = trim($user['phone'] ?? '');
         if (!empty($payerPhone) && !empty($userPhone)) {
             if (!self::verifyPhoneMatch($payerPhone, $userPhone)) {
@@ -1570,7 +1669,10 @@ Rules:
             $uLock->execute([$user['id']]);
             $lockedUser = $uLock->fetch(PDO::FETCH_ASSOC);
 
-            if ($hasPremiumDuration) {
+            if ($claimStatus === 'pending') {
+                // OCR-only receipts are saved as pending for admin review - no credits granted yet
+                $expiresAt = $lockedUser['premium_expires_at'] ?? null;
+            } elseif ($hasPremiumDuration) {
                 $curExp = (!empty($lockedUser['is_premium']) && !empty($lockedUser['premium_expires_at']))
                     ? strtotime($lockedUser['premium_expires_at'])
                     : 0;
@@ -1621,6 +1723,22 @@ Rules:
         }
 
         // Build clear success message
+        if ($claimStatus === 'pending') {
+            $msg = "Receipt received via image OCR and saved as pending review. An administrator will verify and approve your payment. No credits granted until approved.";
+            return [
+                'success' => true,
+                'transaction_id' => $cleanTx,
+                'amount' => $verifiedAmount,
+                'weeks_granted' => 0,
+                'earned_credits' => 0,
+                'is_premium' => !empty($user['is_premium']),
+                'premium_expires_at' => $expiresAt,
+                'output_credits' => intval($lockedUser['quota_credits_total'] ?? 1000),
+                'message' => $msg,
+                'status' => 'pending'
+            ];
+        }
+
         $weekLabel = $weeksEarned === 1 ? '1 week' : "{$weeksEarned} weeks";
         if ($hasPremiumDuration) {
             if ($remainderBirr > 0) {
@@ -1641,7 +1759,159 @@ Rules:
             'is_premium' => $hasPremiumDuration || !empty($user['is_premium']),
             'premium_expires_at' => $expiresAt,
             'output_credits' => $newTotal,
-            'message' => $msg
+            'message' => $msg,
+            'status' => 'claimed'
         ];
+    }
+
+    /**
+     * Get all pending Telebirr receipts for admin review
+     */
+    public static function getPendingReceipts(): array {
+        self::ensureSchema();
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return ['success' => false, 'error' => 'Database unreachable', 'receipts' => []];
+        }
+
+        try {
+            $stmt = $pdo->query("
+                SELECT id, transaction_id, amount, payer_phone, receiver_phone, payment_date,
+                       verified_via, receipt_image, user_email, status, created_at
+                FROM telebirr_receipts
+                WHERE status = 'pending'
+                ORDER BY created_at DESC
+            ");
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            return ['success' => true, 'receipts' => $rows];
+        } catch (Exception $e) {
+            error_log("getPendingReceipts error: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage(), 'receipts' => []];
+        }
+    }
+
+    /**
+     * Approve a pending Telebirr receipt and grant credits
+     */
+    public static function approveReceipt(int $receiptId, string $adminEmail, ?string $adminNote = null): array {
+        self::ensureSchema();
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return ['success' => false, 'error' => 'Database unreachable'];
+        }
+
+        try {
+            $pdo->beginTransaction();
+
+            // Lock the receipt row
+            $stmt = $pdo->prepare("
+                SELECT id, transaction_id, amount, user_email, user_id, status, verified_via
+                FROM telebirr_receipts
+                WHERE id = ? AND status = 'pending'
+                FOR UPDATE
+            ");
+            $stmt->execute([$receiptId]);
+            $receipt = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$receipt) {
+                $pdo->rollBack();
+                return ['success' => false, 'error' => 'Receipt not found or already processed'];
+            }
+
+            $amount = floatval($receipt['amount']);
+            $earnedCredits = (int)round($amount * 100);
+            $weeksEarned = (int)floor($amount / 100.0);
+            $hasPremiumDuration = ($weeksEarned >= 1);
+
+            // Update receipt status to claimed
+            $upReceipt = $pdo->prepare("
+                UPDATE telebirr_receipts
+                SET status = 'claimed', admin_approved_by = ?, admin_approved_at = CURRENT_TIMESTAMP, admin_note = ?
+                WHERE id = ?
+            ");
+            $upReceipt->execute([$adminEmail, $adminNote, $receiptId]);
+
+            // Find user and grant credits
+            $uStmt = $pdo->prepare("SELECT id, is_premium, premium_expires_at, quota_credits_total, quota_credits_used FROM users WHERE LOWER(email) = ? FOR UPDATE");
+            $uStmt->execute([strtolower($receipt['user_email'])]);
+            $user = $uStmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($user) {
+                $now = time();
+                $expiresAt = null;
+
+                if ($hasPremiumDuration) {
+                    $curExp = (!empty($user['is_premium']) && !empty($user['premium_expires_at']))
+                        ? strtotime($user['premium_expires_at'])
+                        : 0;
+                    $baseTime = ($curExp > $now) ? $curExp : $now;
+                    $addedSeconds = $weeksEarned * 7 * 86400;
+                    $expiresAt = date('Y-m-d H:i:s', $baseTime + $addedSeconds);
+
+                    $currentTotal = intval($user['quota_credits_total'] ?? 1000);
+                    $newTotal = max(50000, $currentTotal + $earnedCredits);
+
+                    $upUser = $pdo->prepare("UPDATE users SET is_premium = true, premium_expires_at = ?, quota_credits_total = ? WHERE id = ?");
+                    $upUser->execute([$expiresAt, $newTotal, $user['id']]);
+                } else {
+                    $currentTotal = intval($user['quota_credits_total'] ?? 1000);
+                    $newTotal = $currentTotal + $earnedCredits;
+                    $expiresAt = $user['premium_expires_at'] ?? null;
+
+                    $upUser = $pdo->prepare("UPDATE users SET quota_credits_total = ? WHERE id = ?");
+                    $upUser->execute([$newTotal, $user['id']]);
+                }
+            }
+
+            $pdo->commit();
+
+            return [
+                'success' => true,
+                'receipt_id' => $receiptId,
+                'transaction_id' => $receipt['transaction_id'],
+                'weeks_granted' => $weeksEarned,
+                'earned_credits' => $earnedCredits,
+                'message' => 'Receipt approved and credits granted.'
+            ];
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log("approveReceipt error: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Reject a pending Telebirr receipt
+     */
+    public static function rejectReceipt(int $receiptId, string $adminEmail, ?string $adminNote = null): array {
+        self::ensureSchema();
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return ['success' => false, 'error' => 'Database unreachable'];
+        }
+
+        try {
+            $stmt = $pdo->prepare("
+                UPDATE telebirr_receipts
+                SET status = 'rejected', admin_approved_by = ?, admin_approved_at = CURRENT_TIMESTAMP, admin_note = ?
+                WHERE id = ? AND status = 'pending'
+            ");
+            $stmt->execute([$adminEmail, $adminNote, $receiptId]);
+
+            if ($stmt->rowCount() === 0) {
+                return ['success' => false, 'error' => 'Receipt not found or already processed'];
+            }
+
+            return [
+                'success' => true,
+                'receipt_id' => $receiptId,
+                'message' => 'Receipt rejected.'
+            ];
+        } catch (Exception $e) {
+            error_log("rejectReceipt error: " . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
     }
 }

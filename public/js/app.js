@@ -94,7 +94,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
   initStudioGreeting();
-
   // 2. Dedicated Settings Management & Connectors Tab
   function initSettings() {
     const btnSidebarProfile = document.getElementById('btn-sidebar-profile');

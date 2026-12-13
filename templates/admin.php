@@ -1290,6 +1290,14 @@ $nvidiaConfigured = !empty(Config::get('NVIDIA_API_KEY')) || !empty(Config::get(
         </svg>
         <span>[05] Usage &amp; Telemetry</span>
       </button>
+
+      <button class="admin-tab-btn" data-tab="tab-payment-review" onclick="switchAdminTab('payment-review')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="20 6 9 17 4 12"></polyline>
+        </svg>
+        <span>[06] Payment Review</span>
+        <span class="admin-tab-badge" id="tab-payment-count-badge">0</span>
+      </button>
     </nav>
 
     <!-- TAB 1: Library & Chunks Inventory -->
@@ -1797,6 +1805,48 @@ $nvidiaConfigured = !empty(Config::get('NVIDIA_API_KEY')) || !empty(Config::get(
 
   </div>
 
+  <!-- TAB 6: Payment Review -->
+  <div id="tab-payment-review" class="admin-tab-pane">
+    <div class="admin-panel-card">
+      <div class="admin-panel-header">
+        <div class="admin-panel-titles">
+          <h2 class="admin-panel-title">Telebirr Payment Review</h2>
+          <p class="admin-panel-desc">Review receipts submitted via image OCR that require manual administrator approval before credits are granted.</p>
+        </div>
+        <div style="display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap;">
+          <button class="btn-admin-action" onclick="loadPendingReceipts()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"></path><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+            <span>Refresh Receipts</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="admin-table-wrap">
+        <table class="admin-table" id="pending-receipts-table">
+          <thead>
+            <tr>
+              <th style="width: 60px;">ID</th>
+              <th>Transaction ID</th>
+              <th>Amount (Birr)</th>
+              <th>Payer Phone</th>
+              <th>Receiver Phone</th>
+              <th>Payment Date</th>
+              <th>Verified Via</th>
+              <th>User Email</th>
+              <th style="text-align: center;">Created</th>
+              <th style="text-align: right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="pending-receipts-body">
+            <tr>
+              <td colspan="10" class="empty-state">No pending receipts. Click "Refresh Receipts" to load.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal 1: Chunk Inspector Drawer -->
   <div id="chunk-modal" class="admin-modal-backdrop">
     <div class="admin-modal-box">
@@ -1859,6 +1909,94 @@ $nvidiaConfigured = !empty(Config::get('NVIDIA_API_KEY')) || !empty(Config::get(
         loadAIOverview();
       } else if (tabId === 'tab-usage') {
         loadUsageAnalytics();
+      } else if (tabId === 'tab-payment-review') {
+        loadPendingReceipts();
+      }
+    }
+
+    // Load pending receipts for admin review
+    async function loadPendingReceipts() {
+      const tbody = document.getElementById('pending-receipts-body');
+      const badge = document.getElementById('tab-payment-count-badge');
+      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Loading pending receipts...</td></tr>';
+
+      try {
+        const res = await fetch('/api.php?action=admin_get_pending_receipts');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.receipts)) {
+          badge.textContent = data.receipts.length;
+          if (data.receipts.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No pending receipts awaiting review.</td></tr>';
+            return;
+          }
+          tbody.innerHTML = data.receipts.map(r => `
+            <tr>
+              <td style="font-family: var(--font-mono); color: var(--text-dim);">${r.id}</td>
+              <td style="font-family: var(--font-mono);">${escapeHtml(r.transaction_id)}</td>
+              <td>${parseFloat(r.amount).toFixed(2)}</td>
+              <td>${escapeHtml(r.payer_phone || '-')}</td>
+              <td>${escapeHtml(r.receiver_phone || '-')}</td>
+              <td>${escapeHtml(r.payment_date || '-')}</td>
+              <td><span class="badge" style="font-size: 11px;">${escapeHtml(r.verified_via)}</span></td>
+              <td>${escapeHtml(r.user_email)}</td>
+              <td style="font-family: var(--font-mono); font-size: 12px; color: var(--text-dim);">${(r.created_at || '').slice(0, 16)}</td>
+              <td style="text-align: right; white-space: nowrap;">
+                <button class="btn-row-action" onclick="approveReceipt(${r.id})" style="color: var(--color-success);">Approve</button>
+                <button class="btn-row-action btn-row-delete" onclick="rejectReceipt(${r.id})" style="color: var(--color-danger);">Reject</button>
+              </td>
+            </tr>
+          `).join('');
+        } else {
+          tbody.innerHTML = '<tr><td colspan="10" class="empty-state" style="color: var(--color-danger);">Failed to load receipts.</td></tr>';
+        }
+      } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="10" class="empty-state" style="color: var(--color-danger);">Network error loading receipts.</td></tr>';
+      }
+    }
+
+    // Approve a pending receipt
+    async function approveReceipt(receiptId) {
+      const note = prompt('Optional approval note:');
+      if (note === null) return;
+
+      try {
+        const res = await fetch('/api.php?action=admin_approve_receipt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ receipt_id: receiptId, admin_note: note })
+        });
+        const data = await res.json();
+        if (data.success) {
+          alert('Receipt approved. Credits granted.');
+          loadPendingReceipts();
+        } else {
+          alert(data.error || 'Approval failed.');
+        }
+      } catch (e) {
+        alert('Network error approving receipt.');
+      }
+    }
+
+    // Reject a pending receipt
+    async function rejectReceipt(receiptId) {
+      const note = prompt('Rejection reason:');
+      if (note === null) return;
+
+      try {
+        const res = await fetch('/api.php?action=admin_reject_receipt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ receipt_id: receiptId, admin_note: note })
+        });
+        const data = await res.json();
+        if (data.success) {
+          alert('Receipt rejected.');
+          loadPendingReceipts();
+        } else {
+          alert(data.error || 'Rejection failed.');
+        }
+      } catch (e) {
+        alert('Network error rejecting receipt.');
       }
     }
 

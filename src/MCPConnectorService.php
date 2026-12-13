@@ -21,6 +21,7 @@ class MCPConnectorService {
         Database::ensureMcpConnectorsTables($pdo);
 
         try {
+            // Build query with user filter
             $sql = "SELECT c.id, c.name, c.server_url, c.auth_type, c.oauth_mode, c.scopes, c.status, 
                            c.cached_tools, c.last_connected_at, c.created_at,
                            c.client_id_enc,
@@ -28,9 +29,17 @@ class MCPConnectorService {
                            CASE WHEN t.access_token_enc IS NOT NULL THEN true ELSE false END as has_token,
                            CASE WHEN t.refresh_token_enc IS NOT NULL THEN true ELSE false END as has_refresh_token
                     FROM mcp_connectors c
-                    LEFT JOIN mcp_oauth_tokens t ON t.connector_id = c.id
-                    ORDER BY c.id ASC";
-            $stmt = $pdo->query($sql);
+                    LEFT JOIN mcp_oauth_tokens t ON t.connector_id = c.id";
+            
+            $params = [];
+            if ($userId !== null) {
+                $sql .= " WHERE c.user_id = ?";
+                $params[] = $userId;
+            }
+            
+            $sql .= " ORDER BY c.id ASC";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
             foreach ($rows as &$r) {
@@ -429,16 +438,21 @@ class MCPConnectorService {
     /**
      * Explicitly refresh cached tools for an MCP connector (TTL ~10 min or manual refresh)
      */
-    public static function refreshConnectorTools(int $connectorId): array {
+    public static function refreshConnectorTools(int $connectorId, ?int $userId = null): array {
         $pdo = Database::getConnection();
         if (!$pdo) return ['success' => false, 'error' => 'Database connection failed'];
 
         try {
-            $stmt = $pdo->prepare("SELECT id, name, server_url, auth_type, status FROM mcp_connectors WHERE id = ? LIMIT 1");
-            $stmt->execute([$connectorId]);
-            $conn = $stmt->fetch(PDO::FETCH_ASSOC);
+            // Verify ownership
+            $checkStmt = $pdo->prepare("SELECT id, name, server_url, auth_type, status FROM mcp_connectors WHERE id = ?" . ($userId !== null ? " AND user_id = ?" : ""));
+            $params = [$connectorId];
+            if ($userId !== null) {
+                $params[] = $userId;
+            }
+            $checkStmt->execute($params);
+            $conn = $checkStmt->fetch(PDO::FETCH_ASSOC);
             if (!$conn) {
-                return ['success' => false, 'error' => 'Connector not found'];
+                return ['success' => false, 'error' => 'Connector not found or access denied'];
             }
 
             $token = null;
@@ -471,11 +485,22 @@ class MCPConnectorService {
     /**
      * Disconnect connector and revoke/delete tokens
      */
-    public static function disconnectConnector(int $connectorId): array {
+    public static function disconnectConnector(int $connectorId, ?int $userId = null): array {
         $pdo = Database::getConnection();
         if (!$pdo) return ['success' => false, 'error' => 'Database connection failed'];
 
         try {
+            // Verify ownership
+            $checkStmt = $pdo->prepare("SELECT id FROM mcp_connectors WHERE id = ?" . ($userId !== null ? " AND user_id = ?" : ""));
+            $params = [$connectorId];
+            if ($userId !== null) {
+                $params[] = $userId;
+            }
+            $checkStmt->execute($params);
+            if (!$checkStmt->fetch()) {
+                return ['success' => false, 'error' => 'Connector not found or access denied'];
+            }
+
             $pdo->prepare("DELETE FROM mcp_oauth_tokens WHERE connector_id = ?")->execute([$connectorId]);
             $pdo->prepare("UPDATE mcp_connectors SET status = 'disconnected', cached_tools = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$connectorId]);
             return ['success' => true, 'id' => $connectorId, 'message' => 'Connector disconnected successfully'];
@@ -487,11 +512,22 @@ class MCPConnectorService {
     /**
      * Delete connector and cascade delete tokens
      */
-    public static function deleteConnector(int $connectorId): array {
+    public static function deleteConnector(int $connectorId, ?int $userId = null): array {
         $pdo = Database::getConnection();
         if (!$pdo) return ['success' => false, 'error' => 'Database connection failed'];
 
         try {
+            // Verify ownership
+            $checkStmt = $pdo->prepare("SELECT id FROM mcp_connectors WHERE id = ?" . ($userId !== null ? " AND user_id = ?" : ""));
+            $params = [$connectorId];
+            if ($userId !== null) {
+                $params[] = $userId;
+            }
+            $checkStmt->execute($params);
+            if (!$checkStmt->fetch()) {
+                return ['success' => false, 'error' => 'Connector not found or access denied'];
+            }
+
             $pdo->prepare("DELETE FROM mcp_connectors WHERE id = ?")->execute([$connectorId]);
             return ['success' => true, 'id' => $connectorId, 'message' => 'Connector removed successfully'];
         } catch (Exception $e) {

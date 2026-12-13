@@ -70,10 +70,20 @@ require_once __DIR__ . '/../src/AuthService.php';
 // =========================================================================
 if (strpos($uri, '/api/mcp/') === 0) {
     header('Content-Type: application/json; charset=utf-8');
+    require_once __DIR__ . '/../src/AuthService.php';
     require_once __DIR__ . '/../src/MCPConnectorService.php';
     $currentUser = AuthService::getCurrentUserProfile();
     $userId = $currentUser['id'] ?? null;
     $method = $_SERVER['REQUEST_METHOD'];
+
+    // OAuth callback is public - no login required
+    $isOAuthCallback = ($uri === '/api/mcp/oauth/callback' && $method === 'GET');
+
+    if (!$isOAuthCallback && !$currentUser) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Login required']);
+        exit;
+    }
 
     // 1. Probe Remote Server Endpoint
     if ($uri === '/api/mcp/connectors/probe' && $method === 'POST') {
@@ -130,7 +140,7 @@ if (strpos($uri, '/api/mcp/') === 0) {
     // 4. Disconnect Connector (/api/mcp/connectors/:id/disconnect)
     if (preg_match('#^/api/mcp/connectors/(\d+)/disconnect$#', $uri, $matches) && $method === 'POST') {
         $connectorId = intval($matches[1]);
-        $res = MCPConnectorService::disconnectConnector($connectorId);
+        $res = MCPConnectorService::disconnectConnector($connectorId, $userId);
         echo json_encode($res);
         exit;
     }
@@ -138,17 +148,17 @@ if (strpos($uri, '/api/mcp/') === 0) {
     // 5. Refresh Connector Tools (/api/mcp/connectors/:id/refresh or /api/mcp/connectors/refresh)
     if (preg_match('#^/api/mcp/connectors/(\d+)/refresh$#', $uri, $matches) && ($method === 'POST' || $method === 'GET')) {
         $connectorId = intval($matches[1]);
-        $res = MCPConnectorService::refreshConnectorTools($connectorId);
+        $res = MCPConnectorService::refreshConnectorTools($connectorId, $userId);
         echo json_encode($res);
         exit;
     }
 
     if (($uri === '/api/mcp/connectors/refresh' || $uri === '/api/mcp/refresh') && ($method === 'POST' || $method === 'GET')) {
-        $connectors = MCPConnectorService::listConnectors(null);
+        $connectors = MCPConnectorService::listConnectors($userId);
         $refreshed = [];
         foreach ($connectors as $c) {
             if ($c['status'] === 'connected' || ($c['auth_type'] ?? '') === 'none') {
-                $refreshed[$c['id']] = MCPConnectorService::refreshConnectorTools(intval($c['id']));
+                $refreshed[$c['id']] = MCPConnectorService::refreshConnectorTools(intval($c['id']), $userId);
             }
         }
         echo json_encode(['success' => true, 'refreshed' => $refreshed]);
@@ -158,7 +168,7 @@ if (strpos($uri, '/api/mcp/') === 0) {
     // 6. Delete Connector (/api/mcp/connectors/:id)
     if (preg_match('#^/api/mcp/connectors/(\d+)$#', $uri, $matches) && $method === 'DELETE') {
         $connectorId = intval($matches[1]);
-        $res = MCPConnectorService::deleteConnector($connectorId);
+        $res = MCPConnectorService::deleteConnector($connectorId, $userId);
         echo json_encode($res);
         exit;
     }

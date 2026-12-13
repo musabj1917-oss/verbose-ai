@@ -15,7 +15,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
+// Require secret API key for all POST requests
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $requiredKey = Config::get('MCP_SERVER_SECRET');
+    if (!empty($requiredKey)) {
+        $providedKey = $_SERVER['HTTP_X_API_KEY'] ?? $_GET['api_key'] ?? '';
+        if (!hash_equals($requiredKey, $providedKey)) {
+            http_response_code(401);
+            echo json_encode(['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32603, 'message' => 'Invalid or missing API key']]);
+            exit;
+        }
+    }
+}
+
 require_once __DIR__ . '/../src/MCPService.php';
+require_once __DIR__ . '/../src/Config.php';
 
 try {
     $mcpService = new MCPService();

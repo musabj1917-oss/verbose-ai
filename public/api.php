@@ -12,6 +12,11 @@ $aiService = new AIService();
 $mcpService = new MCPService();
 
 if ($action === 'migrate') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $pdo = Database::getConnection();
     if (!$pdo) {
         echo json_encode(['success' => false, 'error' => 'Database unreachable']);
@@ -55,6 +60,11 @@ if ($action === 'migrate') {
 }
 
 if ($action === 'ingest_book') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true) ?: [];
 
@@ -253,6 +263,25 @@ if ($action === 'verify_telebirr') {
     exit;
 }
 if ($action === 'analyze_photo') {
+    // Guest daily usage limit check
+    $currentUser = AuthService::getCurrentUserProfile();
+    $userEmail = $currentUser['email'] ?? AuthService::getCurrentUser();
+    if (!$userEmail) {
+        $ip = AuthService::getClientIp();
+        $guestCheck = AuthService::checkGuestAllowed($ip, 'analyze_photo');
+        if (!$guestCheck['allowed']) {
+            echo json_encode([
+                'success' => false,
+                'quota_exceeded' => true,
+                'guest_limit' => true,
+                'error' => $guestCheck['error'],
+                'credits_remaining' => 0,
+                'tier' => $tier
+            ]);
+            exit;
+        }
+    }
+
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true) ?: [];
     $image = $input['image'] ?? null;
@@ -294,6 +323,11 @@ if ($action === 'analyze_photo') {
     $outputTokens = $result['tokens_out'] ?? (int)ceil(mb_strlen($result['answer'] ?? $result['transcription'] ?? '', 'UTF-8') / 4);
     $quotaDeduction = AuthService::deductOutputCredits($userEmail, $outputTokens, $result['answer'] ?? '', $tier);
 
+    if (!$userEmail) {
+        $ip = AuthService::getClientIp();
+        AuthService::incrementGuestUsage($ip, 'analyze_photo');
+    }
+
     $result['quota'] = [
         'is_unlimited' => $quotaDeduction['is_unlimited'] ?? false,
         'is_premium' => $quotaDeduction['is_premium'] ?? false,
@@ -322,6 +356,11 @@ if ($action === 'auth') {
     exit;
 }
 if ($action === 'delete_book') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true);
     $bookId = $input['book_id'] ?? null;
@@ -346,6 +385,11 @@ if ($action === 'delete_book') {
 }
 
 if ($action === 'get_admin_stats') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $pdo = Database::getConnection();
     if (!$pdo) {
         echo json_encode(['success' => false, 'error' => 'Database unreachable']);
@@ -407,6 +451,11 @@ if ($action === 'get_book_chunks') {
 }
 
 if ($action === 'backfill_embeddings') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $pdo = Database::getConnection();
     if (!$pdo) {
         echo json_encode(['success' => false, 'error' => 'Database unreachable']);
@@ -482,6 +531,11 @@ if ($action === 'mcp_servers') {
 }
 
 if ($action === 'save_mcp_server') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true) ?: [];
     $res = $mcpService->saveServer($input);
@@ -490,6 +544,11 @@ if ($action === 'save_mcp_server') {
 }
 
 if ($action === 'delete_mcp_server') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true) ?: [];
     $id = intval($input['id'] ?? ($_GET['id'] ?? 0));
@@ -503,6 +562,11 @@ if ($action === 'delete_mcp_server') {
 }
 
 if ($action === 'test_mcp_server') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true) ?: [];
     $url = trim($input['url'] ?? '');
@@ -521,6 +585,11 @@ if ($action === 'test_mcp_server') {
 }
 
 if ($action === 'disconnect_mcp_oauth') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true) ?: [];
     $id = intval($input['id'] ?? ($_GET['id'] ?? 0));
@@ -534,6 +603,11 @@ if ($action === 'disconnect_mcp_oauth') {
 }
 
 if ($action === 'toggle_mcp_server') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true) ?: [];
     $id = intval($input['id'] ?? 0);
@@ -629,6 +703,25 @@ if ($action === 'admin_purge_analytics') {
 }
 
 if ($action === 'query' || $action === 'scan_image') {
+    // Guest daily usage limit check
+    $currentUser = AuthService::getCurrentUserProfile();
+    $userEmail = $currentUser['email'] ?? AuthService::getCurrentUser();
+    if (!$userEmail) {
+        $ip = AuthService::getClientIp();
+        $guestCheck = AuthService::checkGuestAllowed($ip, $action);
+        if (!$guestCheck['allowed']) {
+            echo json_encode([
+                'success' => false,
+                'quota_exceeded' => true,
+                'guest_limit' => true,
+                'error' => $guestCheck['error'],
+                'credits_remaining' => 0,
+                'tier' => $tier
+            ]);
+            exit;
+        }
+    }
+
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
     $bookId = $input['book_id'] ?? null;
     $query = trim($input['query'] ?? $input['prompt'] ?? '');
@@ -744,6 +837,11 @@ if ($action === 'query' || $action === 'scan_image') {
         $outputTokens = $result['tokens_out'] ?? (int)ceil(mb_strlen($answerText, 'UTF-8') / 4);
         $quotaDeduction = AuthService::deductOutputCredits($userEmail, $outputTokens, $answerText, $tier);
 
+        if (!$userEmail) {
+            $ip = AuthService::getClientIp();
+            AuthService::incrementGuestUsage($ip, $action);
+        }
+
         echo "data: " . json_encode([
             'done' => true,
             'answer' => $answerText,
@@ -781,6 +879,11 @@ if ($action === 'query' || $action === 'scan_image') {
     $outputTokens = $result['tokens_out'] ?? (int)ceil(mb_strlen($answerText, 'UTF-8') / 4);
     $quotaDeduction = AuthService::deductOutputCredits($userEmail, $outputTokens, $answerText, $tier);
 
+    if (!$userEmail) {
+        $ip = AuthService::getClientIp();
+        AuthService::incrementGuestUsage($ip, $action);
+    }
+
     echo json_encode([
         'success' => $result['success'] ?? true,
         'answer' => $answerText,
@@ -798,6 +901,57 @@ if ($action === 'query' || $action === 'scan_image') {
             'tier' => $tier
         ]
     ]);
+    exit;
+}
+
+if ($action === 'admin_get_pending_receipts') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
+    $result = AuthService::getPendingReceipts();
+    echo json_encode($result);
+    exit;
+}
+
+if ($action === 'admin_approve_receipt') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $receiptId = intval($input['receipt_id'] ?? 0);
+    $adminNote = $input['admin_note'] ?? null;
+    $adminEmail = AuthService::getCurrentUser();
+    if (!$receiptId) {
+        echo json_encode(['success' => false, 'error' => 'Receipt ID required']);
+        exit;
+    }
+    $result = AuthService::approveReceipt($receiptId, $adminEmail, $adminNote);
+    echo json_encode($result);
+    exit;
+}
+
+if ($action === 'admin_reject_receipt') {
+    if (!AuthService::isAdmin()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Admin access required']);
+        exit;
+    }
+    $rawInput = file_get_contents('php://input');
+    $input = json_decode($rawInput, true) ?: [];
+    $receiptId = intval($input['receipt_id'] ?? 0);
+    $adminNote = $input['admin_note'] ?? null;
+    $adminEmail = AuthService::getCurrentUser();
+    if (!$receiptId) {
+        echo json_encode(['success' => false, 'error' => 'Receipt ID required']);
+        exit;
+    }
+    $result = AuthService::rejectReceipt($receiptId, $adminEmail, $adminNote);
+    echo json_encode($result);
     exit;
 }
 echo json_encode(['success' => false, 'error' => 'Invalid action.']);
