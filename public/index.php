@@ -308,8 +308,12 @@ if ($uri === '/admin' || $uri === '/admin.php') {
     exit;
 }
 
-// App / Reader stage (Default entrypoint for all users - authenticated or guest)
-// The native app and web root immediately open the Verbose AI discourse studio
-require __DIR__ . '/../templates/reader.php';
+// The study landing page is the public homepage; keep the reader available at /app.
+if ($uri === '/app') {
+    require __DIR__ . '/../templates/reader.php';
+    exit;
+}
+
+require __DIR__ . '/../templates/landing.php';
 exit;
 
