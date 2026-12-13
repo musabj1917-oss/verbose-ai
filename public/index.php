@@ -2,7 +2,7 @@
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
 // Static assets handling (SVG, CSS, JS, Images, Favicon)
-if (preg_match('/\.(?:png|jpg|jpeg|gif|css|js|ico|svg)$/', $uri)) {
+if (preg_match('/\.(?:png|jpg|jpeg|gif|css|js|ico|svg|html)$/', $uri)) {
     $staticFile = __DIR__ . $uri;
     if (file_exists($staticFile) && !is_dir($staticFile)) {
         $mimes = [
