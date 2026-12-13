@@ -13,14 +13,39 @@ class BookService {
     // Stricter threshold for negative-query refusal
     const NEGATIVE_QUERY_THRESHOLD = 0.65;
 
-    public function getBooks() {
+    public function getBooks($includeInactive = false, $userId = null) {
         $pdo = Database::getConnection();
         if (!$pdo) {
             return [];
         }
 
         try {
-            $stmt = $pdo->query("SELECT id, title, author, description, chunks_count FROM books WHERE is_active = true ORDER BY id ASC");
+            $sql = "SELECT id, title, author, description, chunks_count, subject, grade_level, slug, visibility, owner_id FROM books";
+            $conditions = [];
+            $params = [];
+
+            if (!$includeInactive) {
+                $conditions[] = "is_active = true";
+            }
+
+            // Permission-aware: public books + user's own private books
+            if ($userId !== null) {
+                $conditions[] = "(visibility = 'public' OR owner_id = ?)";
+                $params[] = $userId;
+            } else {
+                $conditions[] = "visibility = 'public'";
+            }
+
+            if (!empty($conditions)) {
+                $sql .= " WHERE " . implode(' AND ', $conditions);
+            }
+            $sql .= " ORDER BY id ASC";
+
+            $stmt = $pdo->prepare($sql);
+            foreach ($params as $i => $p) {
+                $stmt->bindValue($i + 1, $p);
+            }
+            $stmt->execute();
             return $stmt->fetchAll() ?: [];
         } catch (Exception $e) {
             error_log("Failed to fetch books: " . $e->getMessage());
@@ -32,7 +57,7 @@ class BookService {
         $pdo = Database::getConnection();
         if (!$pdo || empty($bookId)) return null;
         try {
-            $stmt = $pdo->prepare("SELECT id, title, author, description, chunks_count FROM books WHERE id = ? LIMIT 1");
+            $stmt = $pdo->prepare("SELECT id, title, author, description, chunks_count, subject, grade_level, slug, visibility, owner_id FROM books WHERE id = ? LIMIT 1");
             $stmt->execute([$bookId]);
             return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
         } catch (Exception $e) {
@@ -433,6 +458,207 @@ class BookService {
         }
     }
 
+    /**
+     * Search across multiple books with permission-aware filtering.
+     * Returns results from public books + user's own private books.
+     * Uses hybrid vector + keyword search with RRF-style ranking.
+     */
+    public function searchAcrossBooks(string $query, ?int $userId = null, string $subject = '', string $grade = '', int $limit = 8): array {
+        $pdo = Database::getConnection();
+        if (!$pdo) {
+            return [];
+        }
+
+        $cleanQuery = trim($query);
+        if ($cleanQuery === '') {
+            return [];
+        }
+
+        $limit = min(20, max(1, intval($limit)));
+
+        // Build accessible book list: public + user's own private
+        $bookSql = "SELECT id, title, author, subject, grade_level FROM books WHERE is_active = true";
+        $bookParams = [];
+
+        if ($userId !== null) {
+            $bookSql .= " AND (visibility = 'public' OR owner_id = ?)";
+            $bookParams[] = $userId;
+        } else {
+            $bookSql .= " AND visibility = 'public'";
+        }
+
+        if (!empty($subject)) {
+            $bookSql .= " AND subject = ?";
+            $bookParams[] = $subject;
+        }
+        if (!empty($grade)) {
+            $bookSql .= " AND grade_level = ?";
+            $bookParams[] = $grade;
+        }
+
+        $bookSql .= " ORDER BY id ASC";
+
+        try {
+            $bookStmt = $pdo->prepare($bookSql);
+            foreach ($bookParams as $i => $p) {
+                $bookStmt->bindValue($i + 1, $p);
+            }
+            $bookStmt->execute();
+            $books = $bookStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+            if (empty($books)) {
+                return [];
+            }
+
+            // Compute query embedding
+            $queryVector = Embedder::embedOne($cleanQuery);
+            $hasVector = ($queryVector !== null);
+            $literal = $hasVector ? Embedder::toLiteral($queryVector) : null;
+
+            // Extract keywords
+            $rawWords = preg_split('/[\s,\.\?!;:\(\)\[\]"\'\/\\\\]+/', strtolower($cleanQuery));
+            $stopWords = ['what','when','where','which','who','whom','whose','why','how','does','did','done','will','would','should','could','can','may','the','this','that','these','those','and','but','for','with','about','from','into','over','after','before','under','book','tell','explain','describe','summarize','mention','say','give','show','mean','meaning','find','have','been','there','is','are','was','were','according','textbook'];
+            $keywords = [];
+            foreach ($rawWords as $w) {
+                $w = trim($w);
+                if (strlen($w) >= 3 && !in_array($w, $stopWords) && !in_array($w, $keywords)) {
+                    $keywords[] = $w;
+                    if (count($keywords) >= 8) break;
+                }
+            }
+
+            $allResults = [];
+
+            foreach ($books as $book) {
+                $bookId = intval($book['id']);
+
+                // Build keyword score SQL
+                $kwScoreParts = ["0.0"];
+                $kwParams = [':book_id' => $bookId];
+                foreach ($keywords as $idx => $kw) {
+                    $pName = ":kw_" . $idx;
+                    $kwParams[$pName] = '%' . $kw . '%';
+                    $kwScoreParts[] = "(CASE WHEN chunk_text ILIKE {$pName} THEN 0.15 ELSE 0 END)";
+                    $kwScoreParts[] = "(CASE WHEN chapter_title ILIKE {$pName} THEN 0.25 ELSE 0 END)";
+                }
+                $kwScoreSql = implode(' + ', $kwScoreParts);
+
+                if ($hasVector) {
+                    $sql = "
+                        SELECT bc.id, bc.chapter_title as chapter, bc.section_number as section, bc.chunk_text as text,
+                               bc.pdf_page, bc.printed_page, bc.unit_title,
+                               (1 - (bc.embedding <=> CAST(:q AS vector))) as raw_similarity,
+                               LEAST(1.0, ({$kwScoreSql})) as keyword_score,
+                               ((0.75 * (1 - (bc.embedding <=> CAST(:q AS vector)))) + (0.25 * LEAST(1.0, ({$kwScoreSql})))) as hybrid_score,
+                               b.title as book_title, b.author as book_author, b.subject, b.grade_level
+                        FROM book_chunks bc
+                        JOIN books b ON b.id = bc.book_id
+                        WHERE bc.book_id = :book_id
+                          AND bc.embedding IS NOT NULL
+                          AND (bc.is_front_matter = false OR bc.is_front_matter IS NULL)
+                          AND (bc.printed_page > 0 OR bc.printed_page IS NULL)
+                          AND (bc.visibility = 'public' OR bc.owner_id = :uid)
+                          ORDER BY hybrid_score DESC
+                        LIMIT :l
+                    ";
+                    $stmt = $pdo->prepare($sql);
+                    $stmt->bindValue(':q', $literal);
+                    $stmt->bindValue(':book_id', $bookId, PDO::PARAM_INT);
+                    $uid = $userId ?: 0;
+                    $stmt->bindValue(':uid', $uid, PDO::PARAM_INT);
+                    $stmt->bindValue(':l', max($limit, 8), PDO::PARAM_INT);
+                    foreach ($kwParams as $k => $v) {
+                        if ($k !== ':book_id') {
+                            $stmt->bindValue($k, $v);
+                        }
+                    }
+                    $stmt->execute();
+                    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+                    foreach ($rows as $r) {
+                        $sim = floatval($r['raw_similarity'] ?? 0);
+                        $hybrid = floatval($r['hybrid_score'] ?? 0);
+                        if ($sim >= self::SIMILARITY_THRESHOLD || $hybrid >= self::SIMILARITY_THRESHOLD) {
+                            $allResults[] = [
+                                'book_id' => $bookId,
+                                'book_title' => $r['book_title'] ?? $book['title'],
+                                'book_author' => $r['book_author'] ?? $book['author'] ?? 'Unknown',
+                                'subject' => $r['subject'] ?? $book['subject'] ?? null,
+                                'grade_level' => $r['grade_level'] ?? $book['grade_level'] ?? null,
+                                'chapter' => $r['chapter'] ?? 'Section',
+                                'section' => intval($r['section'] ?? 1),
+                                'text' => $r['text'] ?? '',
+                                'printed_page' => isset($r['printed_page']) ? intval($r['printed_page']) : null,
+                                'pdf_page' => isset($r['pdf_page']) ? intval($r['pdf_page']) : null,
+                                'similarity' => round($sim, 4),
+                                'rerank_score' => round($hybrid, 4),
+                                'unit' => $r['unit_title'] ?? null,
+                            ];
+                        }
+                    }
+                } else {
+                    // Keyword-only fallback
+                    $sql = "
+                        SELECT bc.id, bc.chapter_title as chapter, bc.section_number as section, bc.chunk_text as text,
+                               bc.pdf_page, bc.printed_page, bc.unit_title,
+                               ({$kwScoreSql}) as score,
+                               b.title as book_title, b.author as book_author
+                        FROM book_chunks bc
+                        JOIN books b ON b.id = bc.book_id
+                        WHERE bc.book_id = :book_id
+                          AND (bc.is_front_matter = false OR bc.is_front_matter IS NULL)
+                          AND (bc.printed_page > 0 OR bc.printed_page IS NULL)
+                          AND (bc.visibility = 'public' OR bc.owner_id = :uid)
+                          AND ({$kwScoreSql}) > 0
+                        ORDER BY score DESC, bc.id ASC
+                        LIMIT :l
+                    ";
+                    $stmt = $pdo->prepare($sql);
+                    $stmt->bindValue(':book_id', $bookId, PDO::PARAM_INT);
+                    $uid = $userId ?: 0;
+                    $stmt->bindValue(':uid', $uid, PDO::PARAM_INT);
+                    $stmt->bindValue(':l', $limit, PDO::PARAM_INT);
+                    foreach ($kwParams as $k => $v) {
+                        if ($k !== ':book_id') {
+                            $stmt->bindValue($k, $v);
+                        }
+                    }
+                    $stmt->execute();
+                    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+                    foreach ($rows as $r) {
+                        $allResults[] = [
+                            'book_id' => $bookId,
+                            'book_title' => $r['book_title'] ?? $book['title'],
+                            'book_author' => $r['book_author'] ?? $book['author'] ?? 'Unknown',
+                            'subject' => $book['subject'] ?? null,
+                            'grade_level' => $book['grade_level'] ?? null,
+                            'chapter' => $r['chapter'] ?? 'Section',
+                            'section' => intval($r['section'] ?? 1),
+                            'text' => $r['text'] ?? '',
+                            'printed_page' => isset($r['printed_page']) ? intval($r['printed_page']) : null,
+                            'pdf_page' => isset($r['pdf_page']) ? intval($r['pdf_page']) : null,
+                            'similarity' => min(0.95, 0.5 + (floatval($r['score'] ?? 0) * 0.08)),
+                            'unit' => $r['unit_title'] ?? null,
+                        ];
+                    }
+                }
+            }
+
+            // Sort by rerank_score or similarity descending
+            usort($allResults, function($a, $b) {
+                $sa = $a['rerank_score'] ?? $a['similarity'] ?? 0;
+                $sb = $b['rerank_score'] ?? $b['similarity'] ?? 0;
+                return $sb <=> $sa;
+            });
+
+            return array_slice($allResults, 0, $limit);
+
+        } catch (Exception $e) {
+            error_log("searchAcrossBooks error: " . $e->getMessage());
+            return [];
+        }
+    }
 
     private function formatChunks($rows) {
         $formatted = [];

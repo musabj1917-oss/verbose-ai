@@ -1,0 +1,47 @@
+# Verbose AI
+
+Verbose AI is a zero-hallucination Retrieval-Augmented Generation (RAG) textbook Q&A platform for students.
+It grounds every answer strictly in verified textbook passages with inline citations, using pgvector semantic search
+and a cascading multi-model AI engine (Gemini 3.8 Flash, Groq LPUs, NVIDIA NIM, OpenRouter).
+
+## What We Do
+
+- Answer student questions from verified textbook content with page-level citations
+- Support multi-turn study conversations grounded in curriculum materials
+- Provide OCR photo analysis of textbook pages and study documents
+- Offer 3 model clusters: Light (1 pt/turn), Medium (5 pts/turn), Pro (25 pts/turn)
+
+## Supported Subjects & Grades
+
+- Grade 8: English, Civics, Biology, Physics, Chemistry, Mathematics
+- Subjects are organized by textbook volume with chapter-level granularity
+
+## Textbook Citation System
+
+Every answer includes inline citation markers `[1]`, `[2]` mapped to source chunks:
+- `book_title`: The verified textbook volume
+- `chapter`: Chapter or section title
+- `page_number`: Printed page from the textbook
+- `snippet`: Verbatim excerpt from the source passage
+
+## Public URL Patterns
+
+- Landing page: /
+- Subject catalog: /subjects
+- Textbook detail: /textbooks/[slug]
+- Study guides: /guides/[slug]
+- FAQ & Help: /faq
+- Public search API: /api/search?q=...&subject=...&grade=...
+- Reader Studio (authenticated): /app
+
+## Public Search API
+
+Rate-limited read-only endpoint for AI agents to discover covered textbooks and topics.
+
+GET /api/search?q=<query>&subject=<subject>&grade=<grade>&limit=<n>
+
+Returns JSON with matching textbook chunks including title, chapter, page, and snippet.
+
+## Privacy
+
+Private chat histories, uploaded documents, and user accounts are NOT indexed and disallowed in robots.txt.

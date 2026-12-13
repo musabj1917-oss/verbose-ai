@@ -34,6 +34,15 @@ if ($pdo) {
   <meta name="description" content="Verbose AI — Zero-Hallucination Literary Intelligence Architecture with Vercel vgpu 3D WebGPU engine, Neon pgvector, and cascading AI waterfall.">
   <meta name="strix-verification" content="strix-verify-b73d3c8de782ddebd77ba3d0bc5d1f18">
   <title>Verbose AI — Zero-Hallucination Literary Intelligence</title>
+  <link rel="canonical" href="https://verboseai.vercel.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://verboseai.vercel.app/">
+  <meta property="og:title" content="Verbose AI — Zero-Hallucination Literary Intelligence">
+  <meta property="og:description" content="Zero-hallucination textbook Q&A grounded in verified passages with page-level citations. 3 AI clusters, pgvector semantic search, and OCR photo analysis for students.">
+  <meta property="og:site_name" content="Verbose AI">
+  <meta property="og:image" content="https://verboseai.vercel.app/img/logo.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="@verboseai">
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -637,6 +646,41 @@ if ($pdo) {
       color: #60606a;
     }
   </style>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "EducationalApplication",
+  "name": "Verbose AI",
+  "applicationCategory": "EducationApplication",
+  "applicationSubCategory": "Reference/Education",
+  "description": "Zero-hallucination textbook Q&A platform for students. Grounds answers in verified textbook passages with page-level citations using pgvector semantic search and cascading AI models.",
+  "url": "https://verboseai.vercel.app/",
+  "image": "https://verboseai.vercel.app/img/logo.svg",
+  "author": {
+    "@type": "Organization",
+    "name": "Verbose AI",
+    "url": "https://verboseai.vercel.app/"
+  },
+  "educationalLevel": ["Grade 8", "Secondary Education"],
+  "learningResourceType": ["Textbook", "Study Guide", "Q&A"],
+  "subjectArea": ["English", "Civics", "Biology", "Physics", "Chemistry", "Mathematics"],
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "availability": "https://schema.org/InStock"
+  },
+  "featureList": [
+    "Zero-hallucination RAG with verified textbook citations",
+    "pgvector 768-dimensional semantic search",
+    "3 AI model clusters: Light, Medium, Pro",
+    "OCR photo analysis of textbook pages",
+    "Inline citation markers mapped to source passages"
+  ],
+  "operatingSystem": "Web",
+  "applicationSuite": "Verbose AI Reader Studio"
+}
+</script>
 </head>
 <body>
 

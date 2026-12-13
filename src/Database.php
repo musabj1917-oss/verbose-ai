@@ -54,6 +54,7 @@ class Database {
                 self::ensureMcpServersTable(self::$pdo);
                 self::ensureAIOverviewTables(self::$pdo);
                 self::ensureAnalyticsTables(self::$pdo);
+                self::ensureSearchSchema(self::$pdo);
                 return self::$pdo;
             } catch (Exception $e) {
                 if ($attempt === 3) {
@@ -247,6 +248,29 @@ class Database {
             self::$analyticsEnsured = true;
         } catch (Exception $e) {
             error_log("Failed to ensure analytics tables: " . $e->getMessage());
+        }
+    }
+
+    public static function ensureSearchSchema($pdo) {
+        if (!$pdo) return;
+        try {
+            // Add search/discovery columns to books table
+            $pdo->exec("ALTER TABLE books ADD COLUMN IF NOT EXISTS subject VARCHAR(100)");
+            $pdo->exec("ALTER TABLE books ADD COLUMN IF NOT EXISTS grade_level VARCHAR(50)");
+            $pdo->exec("ALTER TABLE books ADD COLUMN IF NOT EXISTS slug VARCHAR(255)");
+            $pdo->exec("ALTER TABLE books ADD COLUMN IF NOT EXISTS visibility VARCHAR(32) DEFAULT 'public'");
+            $pdo->exec("ALTER TABLE books ADD COLUMN IF NOT EXISTS owner_id INT");
+            $pdo->exec("CREATE INDEX IF NOT EXISTS idx_books_visibility ON books(visibility)");
+            $pdo->exec("CREATE INDEX IF NOT EXISTS idx_books_subject_grade ON books(subject, grade_level)");
+            $pdo->exec("CREATE INDEX IF NOT EXISTS idx_books_slug ON books(slug)");
+
+            // Add permission columns to book_chunks table
+            $pdo->exec("ALTER TABLE book_chunks ADD COLUMN IF NOT EXISTS visibility VARCHAR(32) DEFAULT 'public'");
+            $pdo->exec("ALTER TABLE book_chunks ADD COLUMN IF NOT EXISTS owner_id INT");
+            $pdo->exec("CREATE INDEX IF NOT EXISTS idx_book_chunks_visibility ON book_chunks(visibility)");
+            $pdo->exec("CREATE INDEX IF NOT EXISTS idx_book_chunks_owner ON book_chunks(owner_id)");
+        } catch (Exception $e) {
+            error_log("Failed to ensure search schema: " . $e->getMessage());
         }
     }
 }

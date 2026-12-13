@@ -1,0 +1,25 @@
+User-agent: *
+Allow: /$
+Allow: /subjects
+Allow: /textbooks/
+Allow: /guides/
+Allow: /faq
+Allow: /api/search
+Allow: /sitemap.xml
+Allow: /llms.txt
+Allow: /privacy
+Allow: /terms
+
+Disallow: /chat
+Disallow: /history
+Disallow: /account
+Disallow: /api/
+Disallow: /admin
+Disallow: /app
+Disallow: /login
+Disallow: /auth
+Disallow: /mcp
+Disallow: /logout
+Disallow: /private
+
+Sitemap: https://verboseai.vercel.app/sitemap.xml

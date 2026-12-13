@@ -954,4 +954,115 @@ if ($action === 'admin_reject_receipt') {
     echo json_encode($result);
     exit;
 }
+
+// =========================================================================
+// Public Read-Only Search Endpoint (Rate-Limited)
+// Allows external AI agents and students to search public textbook content
+// without authentication. Only returns public-visible books/chunks.
+// =========================================================================
+if ($action === 'search') {
+    // Rate limiting: simple IP-based file cache
+    $ip = AuthService::getClientIp();
+    $rateFile = sys_get_temp_dir() . '/verbose_search_ratelimit_' . md5($ip) . '.json';
+    $now = time();
+    $window = 60; // 1 minute window
+    $maxRequests = 20;
+
+    $rateData = ['count' => 0, 'reset' => $now + $window];
+    if (file_exists($rateFile)) {
+        $existing = json_decode(@file_get_contents($rateFile), true);
+        if (is_array($existing) && $now < ($existing['reset'] ?? 0)) {
+            $rateData['count'] = intval($existing['count'] ?? 0) + 1;
+        } else {
+            $rateData = ['count' => 1, 'reset' => $now + $window];
+        }
+    }
+    @file_put_contents($rateFile, json_encode($rateData));
+
+    if ($rateData['count'] > $maxRequests) {
+        http_response_code(429);
+        echo json_encode(['success' => false, 'error' => 'Rate limit exceeded. Try again later.']);
+        exit;
+    }
+
+    $query = trim($_GET['q'] ?? '');
+    $subject = trim($_GET['subject'] ?? '');
+    $grade = trim($_GET['grade'] ?? '');
+    $limit = min(20, max(1, intval($_GET['limit'] ?? 8)));
+
+    if (empty($query)) {
+        echo json_encode(['success' => false, 'error' => 'Query parameter "q" is required.']);
+        exit;
+    }
+
+    $bookService = new BookService();
+    $pdo = Database::getConnection();
+    if (!$pdo) {
+        echo json_encode(['success' => false, 'error' => 'Database unreachable.']);
+        exit;
+    }
+
+    // Build book filter: public books only, optionally filtered by subject/grade
+    $bookFilter = "WHERE b.is_active = true AND b.visibility = 'public'";
+    $bookParams = [];
+    if (!empty($subject)) {
+        $bookFilter .= " AND b.subject = ?";
+        $bookParams[] = $subject;
+    }
+    if (!empty($grade)) {
+        $bookFilter .= " AND b.grade_level = ?";
+        $bookParams[] = $grade;
+    }
+
+    $stmt = $pdo->prepare("SELECT id, title, author, subject, grade_level FROM books {$bookFilter} ORDER BY id ASC");
+    foreach ($bookParams as $i => $p) {
+        $stmt->bindValue($i + 1, $p);
+    }
+    $stmt->execute();
+    $books = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+    $results = [];
+    foreach ($books as $book) {
+        $chunks = $bookService->getGroundedChunks(intval($book['id']), $query, $limit);
+        foreach ($chunks as $chunk) {
+            $results[] = [
+                'book_id' => intval($book['id']),
+                'book_title' => $book['title'],
+                'book_author' => $book['author'] ?? 'Unknown',
+                'subject' => $book['subject'] ?? null,
+                'grade_level' => $book['grade_level'] ?? null,
+                'chapter' => $chunk['chapter'] ?? 'Section',
+                'section' => $chunk['section'] ?? 1,
+                'text' => $chunk['text'] ?? '',
+                'printed_page' => $chunk['printed_page'] ?? null,
+                'pdf_page' => $chunk['pdf_page'] ?? null,
+                'similarity' => $chunk['similarity'] ?? null,
+                'unit' => $chunk['unit'] ?? null,
+            ];
+        }
+    }
+
+    // Sort by similarity descending
+    usort($results, function($a, $b) {
+        $sa = $a['similarity'] ?? 0;
+        $sb = $b['similarity'] ?? 0;
+        if ($sa === null && $sb === null) return 0;
+        if ($sa === null) return 1;
+        if ($sb === null) return -1;
+        return $sb <=> $sa;
+    });
+
+    $results = array_slice($results, 0, $limit);
+
+    echo json_encode([
+        'success' => true,
+        'query' => $query,
+        'subject' => $subject,
+        'grade' => $grade,
+        'total' => count($results),
+        'results' => $results
+    ]);
+    exit;
+}
+
 echo json_encode(['success' => false, 'error' => 'Invalid action.']);
