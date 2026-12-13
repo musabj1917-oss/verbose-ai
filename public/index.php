@@ -308,9 +308,14 @@ if ($uri === '/admin' || $uri === '/admin.php') {
     exit;
 }
 
-// The study landing page is the public homepage; keep the reader available at /app.
+// The study landing page is public; authenticated visitors go straight to the reader.
 if ($uri === '/app') {
     require __DIR__ . '/../templates/reader.php';
+    exit;
+}
+
+if ($uri === '/' && $currentUser) {
+    header('Location: /app');
     exit;
 }
 
