@@ -271,7 +271,7 @@
         this.setThemeAccent(tier);
       } else if (document.getElementById('auth-email') && document.getElementById('auth-password')) {
         this.pageType = 'auth';
-      } else if (document.getElementById('playground-form') || document.querySelector('.hero-wrap')) {
+      } else if (document.getElementById('playground-form') || document.querySelector('.hero-wrap, .hero-art')) {
         this.pageType = 'landing';
       } else {
         this.pageType = 'generic';
@@ -325,6 +325,17 @@
           return;
         }
       } else if (this.pageType === 'landing') {
+        const heroArt = document.querySelector('.hero-art');
+        if (heroArt) {
+          const r = heroArt.getBoundingClientRect();
+          if (r.bottom > 0 && r.top < this.height) {
+            const p = this.clampPoint(r.left + r.width * 0.52, r.top + r.height * 0.52);
+            this.homeX = p.x;
+            this.homeY = p.y;
+            return;
+          }
+        }
+
         const badge = document.querySelector('.hero-badge');
         if (badge && window.scrollY < 260) {
           const r = badge.getBoundingClientRect();
