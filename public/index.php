@@ -310,6 +310,10 @@ if ($uri === '/admin' || $uri === '/admin.php') {
 
 // The study landing page is public; authenticated visitors go straight to the reader.
 if ($uri === '/app') {
+    if (!$currentUser) {
+        header('Location: /login');
+        exit;
+    }
     require __DIR__ . '/../templates/reader.php';
     exit;
 }

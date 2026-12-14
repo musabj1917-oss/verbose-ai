@@ -11,6 +11,12 @@ $bookService = new BookService();
 $aiService = new AIService();
 $mcpService = new MCPService();
 
+if (in_array($action, ['query', 'scan_image', 'analyze_photo'], true) && !AuthService::getCurrentUser()) {
+    http_response_code(401);
+    echo json_encode(['success' => false, 'error' => 'Please sign in to use AI features.', 'login_required' => true]);
+    exit;
+}
+
 if ($action === 'migrate') {
     if (!AuthService::isAdmin()) {
         http_response_code(403);
@@ -263,25 +269,9 @@ if ($action === 'verify_telebirr') {
     exit;
 }
 if ($action === 'analyze_photo') {
-    // Guest daily usage limit check
     $tier = AIService::normalizeTier($_GET['tier'] ?? 'medium');
     $currentUser = AuthService::getCurrentUserProfile();
     $userEmail = $currentUser['email'] ?? AuthService::getCurrentUser();
-    if (!$userEmail) {
-        $ip = AuthService::getClientIp();
-        $guestCheck = AuthService::checkGuestAllowed($ip, 'analyze_photo');
-        if (!$guestCheck['allowed']) {
-            echo json_encode([
-                'success' => false,
-                'quota_exceeded' => true,
-                'guest_limit' => true,
-                'error' => $guestCheck['error'],
-                'credits_remaining' => 0,
-                'tier' => $tier
-            ]);
-            exit;
-        }
-    }
 
     $rawInput = file_get_contents('php://input');
     $input = json_decode($rawInput, true) ?: [];
@@ -323,11 +313,6 @@ if ($action === 'analyze_photo') {
     $result = $aiService->analyzePhoto($image, $query, $tier, $isUnlimited, $bookTitle, $citations);
     $outputTokens = $result['tokens_out'] ?? (int)ceil(mb_strlen($result['answer'] ?? $result['transcription'] ?? '', 'UTF-8') / 4);
     $quotaDeduction = AuthService::deductOutputCredits($userEmail, $outputTokens, $result['answer'] ?? '', $tier);
-
-    if (!$userEmail) {
-        $ip = AuthService::getClientIp();
-        AuthService::incrementGuestUsage($ip, 'analyze_photo');
-    }
 
     $result['quota'] = [
         'is_unlimited' => $quotaDeduction['is_unlimited'] ?? false,
@@ -704,25 +689,9 @@ if ($action === 'admin_purge_analytics') {
 }
 
 if ($action === 'query' || $action === 'scan_image') {
-    // Guest daily usage limit check
     $tier = AIService::normalizeTier($_GET['tier'] ?? 'medium');
     $currentUser = AuthService::getCurrentUserProfile();
     $userEmail = $currentUser['email'] ?? AuthService::getCurrentUser();
-    if (!$userEmail) {
-        $ip = AuthService::getClientIp();
-        $guestCheck = AuthService::checkGuestAllowed($ip, $action);
-        if (!$guestCheck['allowed']) {
-            echo json_encode([
-                'success' => false,
-                'quota_exceeded' => true,
-                'guest_limit' => true,
-                'error' => $guestCheck['error'],
-                'credits_remaining' => 0,
-                'tier' => $tier
-            ]);
-            exit;
-        }
-    }
 
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
     $bookId = $input['book_id'] ?? null;
@@ -839,11 +808,6 @@ if ($action === 'query' || $action === 'scan_image') {
         $outputTokens = $result['tokens_out'] ?? (int)ceil(mb_strlen($answerText, 'UTF-8') / 4);
         $quotaDeduction = AuthService::deductOutputCredits($userEmail, $outputTokens, $answerText, $tier);
 
-        if (!$userEmail) {
-            $ip = AuthService::getClientIp();
-            AuthService::incrementGuestUsage($ip, $action);
-        }
-
         echo "data: " . json_encode([
             'done' => true,
             'answer' => $answerText,
@@ -880,11 +844,6 @@ if ($action === 'query' || $action === 'scan_image') {
     $answerText = $result['answer'] ?? '';
     $outputTokens = $result['tokens_out'] ?? (int)ceil(mb_strlen($answerText, 'UTF-8') / 4);
     $quotaDeduction = AuthService::deductOutputCredits($userEmail, $outputTokens, $answerText, $tier);
-
-    if (!$userEmail) {
-        $ip = AuthService::getClientIp();
-        AuthService::incrementGuestUsage($ip, $action);
-    }
 
     echo json_encode([
         'success' => $result['success'] ?? true,
