@@ -2481,7 +2481,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ${bookTitle ? `<b>Book:</b> ${escapeHtml(bookTitle)} | ` : ''}
     <b>Difficulty:</b> ${escapeHtml(difficulty)} | 
     <b>Total Questions:</b> ${questions.length} | 
-    <b>Student Name:</b> ___________________________ | 
+    <b>Name:</b> ___________________________ | 
     <b>Date:</b> ____________
   </div>
 

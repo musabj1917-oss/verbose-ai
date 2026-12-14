@@ -38,7 +38,7 @@ if ($pdo) {
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://verboseai.vercel.app/">
   <meta property="og:title" content="Verbose AI — Zero-Hallucination Literary Intelligence">
-  <meta property="og:description" content="Zero-hallucination textbook Q&A grounded in verified passages with page-level citations. 3 AI clusters, pgvector semantic search, and OCR photo analysis for students.">
+  <meta property="og:description" content="Zero-hallucination textbook Q&A grounded in verified passages with page-level citations. 3 AI clusters, pgvector semantic search, and OCR photo analysis for everyone.">
   <meta property="og:site_name" content="Verbose AI">
   <meta property="og:image" content="https://verboseai.vercel.app/img/logo.svg">
   <meta name="twitter:card" content="summary_large_image">
@@ -654,7 +654,7 @@ if ($pdo) {
   "name": "Verbose AI",
   "applicationCategory": "EducationApplication",
   "applicationSubCategory": "Reference/Education",
-  "description": "Zero-hallucination textbook Q&A platform for students. Grounds answers in verified textbook passages with page-level citations using pgvector semantic search and cascading AI models.",
+  "description": "Zero-hallucination book Q&A platform for everyone. Grounds answers in verified textbook passages with page-level citations using pgvector semantic search and cascading AI models.",
   "url": "https://verboseai.vercel.app/",
   "image": "https://verboseai.vercel.app/img/logo.svg",
   "author": {
@@ -662,7 +662,6 @@ if ($pdo) {
     "name": "Verbose AI",
     "url": "https://verboseai.vercel.app/"
   },
-  "educationalLevel": ["Grade 8", "Secondary Education"],
   "learningResourceType": ["Textbook", "Study Guide", "Q&A"],
   "subjectArea": ["English", "Civics", "Biology", "Physics", "Chemistry", "Mathematics"],
   "offers": {
