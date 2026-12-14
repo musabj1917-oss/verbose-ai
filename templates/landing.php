@@ -11,7 +11,7 @@ $books = [];
 
 if ($pdo) {
     try {
-        $stmt = $pdo->query("SELECT id, title FROM books WHERE is_active = true ORDER BY id ASC");
+        $stmt = $pdo->query("SELECT id, title, author FROM books WHERE is_active = true ORDER BY id ASC");
         $books = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } catch (Exception $e) {}
 }
@@ -94,6 +94,23 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     .source mark{animation:sweep .9s ease-out both;background:linear-gradient(var(--mark),var(--mark)) no-repeat 0 80%/100% .75em;color:inherit}
     @keyframes sweep{from{background-size:0 .75em}}
     #answer-panel{display:none}
+    .demo-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}
+    .demo-tools .who{font-size:.9rem;color:var(--margin);font-weight:700}
+    .demo-toggle{font:700 .9rem var(--body);color:var(--ink);background:transparent;border:1px solid var(--rule);border-radius:8px;padding:6px 12px;cursor:pointer}
+    .demo-toggle:hover{background:var(--rule)}
+    .demo-query{font-weight:700;min-height:32px;overflow-wrap:anywhere}
+    .demo-status{min-height:32px;color:var(--soft);font-size:.95rem}
+    .demo-answer{margin-top:8px}
+    .shelf{display:flex;align-items:stretch;gap:14px;overflow-x:auto;padding:4px 4px 16px;scroll-snap-type:x mandatory}
+    .book{flex:0 0 min(180px,45vw);min-height:180px;display:flex;flex-direction:column;justify-content:space-between;padding:18px 14px;background:var(--mark);border-left:8px solid var(--margin);border-radius:3px 10px 10px 3px;box-shadow:4px 4px 0 var(--rule);scroll-snap-align:start;overflow-wrap:anywhere}
+    .book:nth-child(3n+2){background:#142450;border-left-color:#5b8cff}
+    .book:nth-child(3n){background:#0d1425;border-left-color:#b4c0dc}
+    .book h3{font-size:1.05rem;line-height:1.25;margin:0}
+    .book p{font-size:.9rem;color:var(--soft);line-height:1.4;margin-top:12px}
+    .faq-list{max-width:900px;border-top:2px solid var(--ink)}
+    .faq-list details{border-bottom:1px solid var(--rule);padding:16px 0}
+    .faq-list summary{cursor:pointer;font-weight:700;list-style-position:inside}
+    .faq-list details p{color:var(--soft);margin:12px 0 0 24px;max-width:55em}
 
     section{padding-top:64px;padding-bottom:64px}
     .steps{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;counter-reset:s}
@@ -185,10 +202,17 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
           </div>
         </form>
 
-        <div class="result" id="example">
-          <div class="who">Example answer</div>
-          <p>Plants make their own food from sunlight, water and carbon dioxide. This is called photosynthesis.</p>
-          <p class="source"><strong>From the book</strong><mark>Green plants prepare their food by a process called photosynthesis.</mark></p>
+        <div class="demo-tools">
+          <span class="who">Example</span>
+          <button type="button" class="demo-toggle" id="demo-toggle" aria-pressed="false">Pause example</button>
+        </div>
+        <div class="result" id="example" aria-live="polite" aria-atomic="true">
+          <p class="demo-query" id="demo-query"></p>
+          <p class="demo-status" id="demo-status">Example only — no question is sent.</p>
+          <div id="demo-result" hidden>
+            <p class="demo-answer" id="demo-answer"></p>
+            <p class="source"><strong>Sample textbook passage</strong><mark id="demo-passage"></mark></p>
+          </div>
         </div>
 
         <div class="result" id="answer-panel" aria-live="polite">
@@ -198,6 +222,20 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
         </div>
       </div>
     </div>
+
+    <?php if ($books): ?>
+    <section class="wrap" id="bookshelf" aria-labelledby="bookshelf-title">
+      <h2 id="bookshelf-title">On the book shelf</h2>
+      <div class="shelf">
+        <?php foreach ($books as $book): ?>
+          <article class="book">
+            <h3><?= htmlspecialchars($book['title'], ENT_QUOTES, 'UTF-8') ?></h3>
+            <p><?= htmlspecialchars($book['author'] ?? 'Author not listed', ENT_QUOTES, 'UTF-8') ?></p>
+          </article>
+        <?php endforeach; ?>
+      </div>
+    </section>
+    <?php endif; ?>
 
     <section class="wrap" id="how">
       <h2>How it works</h2>
@@ -221,10 +259,21 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     <section class="wrap" id="plans">
       <h2>Start free. Pay with Telebirr.</h2>
       <div class="plans">
-        <div class="plan"><h3>Free account</h3><div class="price">0 Birr</div><p>1,000 answer credits to start, about 750 words of answers.</p><a href="/signup" class="btn ghost">Create free account</a></div>
+        <div class="plan"><h3>Free account</h3><div class="price">0 Birr</div><p>1,000 answer credits to start, about 750 words of answers.</p><p class="note"><strong>Here&apos;s the catch:</strong> 1,000 credits is a starting amount, not a daily one.</p><a href="/signup" class="btn ghost">Create free account</a></div>
         <div class="plan pay"><h3>Premium</h3><div class="price">100 Birr</div><p>One week of Premium and 10,000 answer credits.</p><a href="/app" class="btn">Upgrade in the app</a></div>
       </div>
       <p class="note">To upgrade, sign in, send the payment with Telebirr, then enter your transaction number or upload the receipt. AI can make mistakes, so check important answers in your book.</p>
+    </section>
+
+    <section class="wrap" id="faq">
+      <h2>Questions, answered</h2>
+      <div class="faq-list">
+        <details><summary>Is it free?</summary><p>Yes. A free account starts with 1,000 answer credits, about 750 words of answers.</p></details>
+        <details><summary>Which books can I use?</summary><p>The ones on the book shelf.</p></details>
+        <details><summary>Can it be wrong?</summary><p>Yes. Check the passages shown with the answer, and your textbook.</p></details>
+        <details><summary>How do I pay?</summary><p>Premium is 100 Birr for one week and 10,000 answer credits. Sign in, pay with Telebirr, then enter the transaction number or upload the receipt.</p></details>
+        <details><summary>Do I need an account?</summary><p>Yes, it&apos;s free to create.</p></details>
+      </div>
     </section>
   </main>
 
@@ -251,8 +300,116 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
       return n;
     }
 
+    const demo = $('example');
+    const demoQuestion = $('demo-query');
+    const demoStatus = $('demo-status');
+    const demoResult = $('demo-result');
+    const demoAnswer = $('demo-answer');
+    const demoPassage = $('demo-passage');
+    const demoToggle = $('demo-toggle');
+    const examples = [
+      {
+        question: 'How do plants make their food?',
+        answer: 'Plants use energy from sunlight to turn water and carbon dioxide into sugar. This process is called photosynthesis.',
+        passage: 'During photosynthesis, green plants use sunlight, water and carbon dioxide to make food.'
+      },
+      {
+        question: 'Why does a metal spoon feel cold?',
+        answer: 'Metal transfers heat away from your hand quickly, so your skin cools faster than it would against many other materials.',
+        passage: 'Metals are good conductors of heat and transfer thermal energy quickly.'
+      },
+      {
+        question: 'What is the purpose of a constitution?',
+        answer: 'A constitution sets out how a country is governed and describes the powers of government and the rights of its people.',
+        passage: 'A constitution is a body of fundamental principles according to which a state is governed.'
+      }
+    ];
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let demoTimer = null;
+    let demoPaused = false;
+    let demoStopped = false;
+    let pendingDemoStep = null;
+    let resumeDemoStep = null;
+    let demoIndex = 0;
+
+    function scheduleDemo(callback, delay) {
+      if (demoStopped) return;
+      pendingDemoStep = callback;
+      if (demoPaused) { resumeDemoStep = () => scheduleDemo(callback, 0); return; }
+      demoTimer = window.setTimeout(() => {
+        demoTimer = null;
+        pendingDemoStep = null;
+        if (demoStopped) return;
+        if (demoPaused) { resumeDemoStep = () => scheduleDemo(callback, 0); return; }
+        callback();
+      }, delay);
+    }
+
+    function typeDemoQuestion(index, character = 0) {
+      const example = examples[index];
+      input.value = example.question.slice(0, character);
+      if (character <= example.question.length) {
+        scheduleDemo(() => typeDemoQuestion(index, character + 1), 42);
+        return;
+      }
+      scheduleDemo(() => {
+        demoStatus.textContent = 'Finding it in your book...';
+        scheduleDemo(() => {
+          demoPassage.textContent = example.passage;
+          demoAnswer.textContent = example.answer;
+          demoResult.hidden = false;
+          demoStatus.textContent = 'Example answer';
+          scheduleDemo(() => {
+            demoResult.hidden = true;
+            demoIndex = (index + 1) % examples.length;
+            typeDemoQuestion(demoIndex);
+          }, 2800);
+        }, 900);
+      }, 700);
+    }
+
+    function stopDemo() {
+      demoStopped = true;
+      window.clearTimeout(demoTimer);
+      demoTimer = null;
+      demoToggle.hidden = true;
+    }
+
+    if (reducedMotion) {
+      const example = examples[0];
+      input.value = example.question;
+      demoQuestion.textContent = example.question;
+      demoAnswer.textContent = example.answer;
+      demoPassage.textContent = example.passage;
+      demoResult.hidden = false;
+      demoStatus.textContent = 'Example answer — no question is sent.';
+      demoToggle.hidden = true;
+    } else {
+      typeDemoQuestion(0);
+    }
+
+    input.addEventListener('focus', stopDemo, { once: true });
+    input.addEventListener('click', stopDemo, { once: true });
+    demoToggle.addEventListener('click', () => {
+      demoPaused = !demoPaused;
+      demoToggle.textContent = demoPaused ? 'Resume example' : 'Pause example';
+      demoToggle.setAttribute('aria-pressed', String(demoPaused));
+      if (demoPaused) {
+        window.clearTimeout(demoTimer);
+        demoTimer = null;
+        if (pendingDemoStep) resumeDemoStep = () => scheduleDemo(pendingDemoStep, 0);
+      } else if (resumeDemoStep) {
+        const resume = resumeDemoStep;
+        resumeDemoStep = null;
+        resume();
+      } else if (!demoTimer && !demoStopped) {
+        typeDemoQuestion(demoIndex);
+      }
+    });
+
     form.addEventListener('submit', async e => {
       e.preventDefault();
+      stopDemo();
       const query = input.value.trim();
       if (!query) return;
       if (form.dataset.signedIn !== '1') { location.href = '/login'; return; }
