@@ -308,8 +308,17 @@ if ($uri === '/admin' || $uri === '/admin.php') {
     exit;
 }
 
-// App / Reader stage (Default entrypoint for all users - authenticated or guest)
-// The native app and web root immediately open the Verbose AI discourse studio
+// Signed-out visitors: landing page at the root, sign-in for everything else
+if (!$currentUser) {
+    if ($uri === '/' || $uri === '/index.php') {
+        require __DIR__ . '/../templates/landing.php';
+        exit;
+    }
+    header('Location: /login');
+    exit;
+}
+
+// App / Reader stage (signed-in users)
 require __DIR__ . '/../templates/reader.php';
 exit;
 
