@@ -1293,41 +1293,32 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
         // Execute unified waterfall cascade from shared WATERFALL_CHAINS config
         $isEthiopic = self::isEthiopicText($query . ' ' . ($scannedTranscription ?? ''));
         $chain = self::getWaterfallChain($tier, $isEthiopic);
+        $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         foreach ($chain as $step) {
             $provider = $step['provider'];
             $models = $step['models'] ?? [];
             $temp = $step['temperature'] ?? 0.4;
             $maxTok = $step['max_tokens'] ?? 4096;
 
-            if ($provider === 'groq' && !empty($this->groqApiKey)) {
-                $response = $this->callGroqModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $activeTools, $bookId, $tier, $userId, $attempts);
-                if (!empty($response['success'])) {
-                    $response['serving_step'] = $step['step'];
-                    $response['attempts'] = $attempts;
-                    return $wrapAnswer($response, 'groq');
-                }
-            } elseif ($provider === 'nvidia' && !empty($this->nvidiaApiKey)) {
-                $response = $this->callNvidiaModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $activeTools, $bookId, $tier, $userId, $attempts);
-                if (!empty($response['success'])) {
-                    $response['serving_step'] = $step['step'];
-                    $response['attempts'] = $attempts;
-                    return $wrapAnswer($response, 'nvidia');
-                }
-            } elseif ($provider === 'openrouter' && !empty($this->openRouterApiKey)) {
-                $includeReasoning = ($tier === self::TIER_PRO);
-                $response = $this->callOpenRouterModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $includeReasoning, $activeTools, $bookId, $tier, $userId, $attempts);
-                if (!empty($response['success'])) {
-                    $response['serving_step'] = $step['step'];
-                    $response['attempts'] = $attempts;
-                    return $wrapAnswer($response, 'openrouter');
-                }
-            } elseif ($provider === 'gemini' && !empty($this->geminiApiKey)) {
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $models, $temp, $maxTok, $activeTools, $bookId, $tier, $userId, $attempts);
-                if (!empty($response['success'])) {
-                    $response['serving_step'] = $step['step'];
-                    $response['attempts'] = $attempts;
-                    return $wrapAnswer($response, 'gemini');
-                }
+            $apiKey = null;
+            if ($provider === 'groq') $apiKey = $this->groqApiKey;
+            elseif ($provider === 'nvidia') $apiKey = $this->nvidiaApiKey;
+            elseif ($provider === 'openrouter') $apiKey = $this->openRouterApiKey;
+            elseif ($provider === 'gemini') $apiKey = $this->geminiApiKey;
+            if (empty($apiKey)) {
+                continue;
+            }
+            $includeReasoning = ($provider === 'openrouter' && $tier === self::TIER_PRO);
+            $response = $this->runAgentLoop($messages, $activeTools, $provider, $models, $temp, $maxTok, $bookId, $tier, $userId, $attempts, 8, 25000, $includeReasoning);
+            if (!empty($response['success']) && empty($response['needs_confirmation'])) {
+                $response['serving_step'] = $step['step'];
+                $response['attempts'] = $attempts;
+                return $wrapAnswer($response, $provider);
+            }
+            if (!empty($response['needs_confirmation'])) {
+                $response['serving_step'] = $step['step'];
+                $response['attempts'] = $attempts;
+                return $response;
             }
         }
 
@@ -1346,6 +1337,95 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             'attempts' => $attempts,
             'answer' => $failureSummary
         ];
+    }
+
+    /**
+     * Run a single provider through the shared AgentLoop.
+     * Providers only translate formats; AgentLoop owns the step loop, tool
+     * execution, confirmation gating, state save/resume, dedup and events.
+     */
+    public function runAgentLoop(array $messages, array $tools, string $provider, array $models, $temperature, $maxTokens, $bookId, string $tier, ?int $userId, array &$attempts, int $maxSteps = 8, int $timeBudgetMs = 25000, bool $includeReasoning = false, ?string $resumeToken = null): array {
+        require_once __DIR__ . '/AgentLoop.php';
+        require_once __DIR__ . '/MCPService.php';
+        $mcp = new MCPService();
+
+        $modelFn = function(array $msgs, array $t) use ($provider, $models, $temperature, $maxTokens, $bookId, $tier, $userId, &$attempts, $includeReasoning) {
+            switch ($provider) {
+                case 'groq':
+                    return $this->callGroqModels($msgs, $t, $models, $temperature, $maxTokens, $bookId, $tier, $userId, $attempts);
+                case 'nvidia':
+                    return $this->callNvidiaModels($msgs, $t, $models, $temperature, $maxTokens, $bookId, $tier, $userId, $attempts);
+                case 'openrouter':
+                    return $this->callOpenRouterModels($msgs, $t, $models, $temperature, $maxTokens, $includeReasoning, $bookId, $tier, $userId, $attempts);
+                case 'gemini':
+                    return $this->callGeminiModels($msgs, $t, $models, $temperature, $maxTokens, $bookId, $tier, $userId, $attempts);
+            }
+            return ['error' => 'Unknown provider: ' . $provider];
+        };
+
+        $toolExecutor = function(string $name, array $args) use ($mcp, $bookId, $userId) {
+            return $mcp->dispatchTool($name, $args, $bookId, $userId);
+        };
+
+        $toolNames = array_values(array_filter(array_map(fn($t) => $t['name'] ?? null, $tools), fn($n) => !is_null($n)));
+        $needsConfirmation = function(string $name, array $args) use ($toolNames) {
+            return AgentLoop::defaultNeedsConfirmation($name, $toolNames);
+        };
+
+        $stateFile = null;
+        $resumeState = null;
+        if ($resumeToken !== null) {
+            $stateFile = sys_get_temp_dir() . '/verbose_agent_' . $resumeToken . '.json';
+            if (file_exists($stateFile)) {
+                $resumeState = json_decode(@file_get_contents($stateFile), true);
+            }
+        }
+
+        $logUsage = function(array $entry) use ($provider, $tier, $userId) {
+            self::logAIUsage($provider, $entry['tool'] ?? $provider, $tier, $userId, 'tool_step', 200, 0, 0, 0, 'tool');
+        };
+
+        $options = [
+            'modelFn' => $modelFn,
+            'toolExecutor' => $toolExecutor,
+            'initialMessages' => $messages,
+            'tools' => $tools,
+            'bookId' => $bookId,
+            'userId' => $userId,
+            'tier' => $tier,
+            'maxSteps' => $maxSteps,
+            'timeBudgetMs' => $timeBudgetMs,
+            'needsConfirmation' => $needsConfirmation,
+            'logUsage' => $logUsage,
+            'resumeState' => $resumeState,
+        ];
+
+        $result = AgentLoop::run($options);
+
+        // Persist state when confirmation is required, so the run can resume.
+        if (!empty($result['needs_confirmation']) && empty($result['state_token'])) {
+            $token = bin2hex(random_bytes(16));
+            $stateFile = sys_get_temp_dir() . '/verbose_agent_' . $token . '.json';
+            @file_put_contents($stateFile, json_encode([
+                'messages' => $result['messages'] ?? [],
+                'pendingToolCall' => $result['pending_tool'] ?? null,
+                'step' => $result['steps'] ?? 0,
+                'tokens_in' => $result['tokens_in'] ?? 0,
+                'tokens_out' => $result['tokens_out'] ?? 0,
+                'provider' => $provider,
+                'models' => $models,
+                'temperature' => $temperature,
+                'maxTokens' => $maxTokens,
+                'bookId' => $bookId,
+                'tier' => $tier,
+                'userId' => $userId,
+                'includeReasoning' => $includeReasoning,
+                'tools' => $tools,
+            ]));
+            $result['state_token'] = $token;
+        }
+
+        return $result;
     }
 
     /**
@@ -1423,7 +1503,8 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                 }
             } elseif ($provider === 'gemini' && !empty($this->geminiApiKey)) {
                 // Gemini synchronous fallback with simulated onToken emission
-                $response = $this->callGeminiModels($systemPrompt, $userPrompt, $history, $streamModels, $temp, $maxTok, $activeTools, $bookId, $tier, $userId, $attempts);
+                $geminiMessages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
+                $response = $this->callGeminiModels($geminiMessages, $activeTools, $streamModels, $temp, $maxTok, $bookId, $tier, $userId, $attempts);
                 if (!empty($response['success'])) {
                     $response['serving_step'] = $step['step'];
                     if (is_callable($onToken) && !empty($response['answer'])) {
@@ -1867,9 +1948,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return $messages;
     }
 
-    private function callGroqModels($systemPrompt, $userPrompt, $history = [], array $models = ['qwen/qwen3.8-27b'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
+    private function callGroqModels(array $messages, array $tools, array $models = ['qwen/qwen3.8-27b'], $temperature = 0.4, $maxTokens = 4096, $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://api.groq.com/openai/v1/chat/completions";
-        $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
 
         foreach ($models as $model) {
@@ -1958,163 +2038,27 @@ GROUNDING & KNOWLEDGE GUIDELINES:
 
             self::logAIUsage('groq', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
 
+            // Single model round: parse text + structured tool calls only.
+            // Tool execution and multi-step looping are owned by AgentLoop.
             $finishReason = $res['data']['choices'][0]['finish_reason'] ?? 'stop';
             $msg = $res['data']['choices'][0]['message'] ?? null;
-            if (!empty($msg['tool_calls'])) {
-                // Tool call detected
-                require_once __DIR__ . '/MCPService.php';
-                $mcp = new MCPService();
-                $executedCalls = [];
-                $stepMessages = $messages;
-                $stepMessages[] = $msg;
-
+            $text = isset($msg['content']) ? trim((string)($msg['content'] ?? '')) : null;
+            if ($text === '') {
+                $text = null;
+            }
+            $toolCalls = [];
+            if (!empty($msg['tool_calls']) && is_array($msg['tool_calls'])) {
                 foreach ($msg['tool_calls'] as $tc) {
-                    $toolName = $tc['function']['name'] ?? '';
-                    $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
-                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                    try {
-                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                        $executedCalls[] = $dispatchResult;
-                        $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
-                    } catch (Throwable $e) {
-                        $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
-                        $resStr = json_encode(['error' => $e->getMessage()]);
-                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
-                    }
-                    $stepMessages[] = [
-                        'role' => 'tool',
-                        'tool_call_id' => $tc['id'],
-                        'content' => $resStr
+                    $toolCalls[] = [
+                        'id' => $tc['id'] ?? '',
+                        'name' => $tc['function']['name'] ?? '',
+                        'args' => json_decode($tc['function']['arguments'] ?? '{}', true) ?: [],
                     ];
                 }
-
-                $synthPayload = [
-                    'model' => $model,
-                    'temperature' => $temperature,
-                    'max_tokens' => $maxTokens,
-                    'messages' => $stepMessages
-                ];
-                if (strpos($model, 'gpt-oss') !== false) {
-                    $synthPayload['reasoning_effort'] = 'low';
-                }
-                $synthRes = $this->httpPost($url, $synthPayload, $headers);
-                $rawText = $synthRes['success'] && isset($synthRes['data']['choices'][0]['message']['content'])
-                    ? trim($synthRes['data']['choices'][0]['message']['content'])
-                    : '';
-                $cleanText = trim(preg_replace('/<tool_call>[\s\S]*?<\/tool_call>/i', '', $rawText));
-                if (empty($cleanText) && !empty($executedCalls)) {
-                    $cleanText = self::summarizeToolResults($executedCalls);
-                }
-                $attempts[] = [
-                    'provider' => 'groq',
-                    'model' => $model,
-                    'http_code' => 200,
-                    'finish_reason' => $finishReason,
-                    'tokens_in' => $tokensIn + ($synthRes['tokens_in'] ?? 0),
-                    'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
-                    'error' => null
-                ];
-                return [
-                    'success' => true,
-                    'answer' => $cleanText ?: $rawText,
-                    'model' => $model,
-                    'tool_calls' => $executedCalls,
-                    'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
-                ];
             }
 
-            if (isset($msg['content'])) {
-                $content = trim($msg['content']);
-                // Parse inline tool calls (e.g. Qwen format) if not parsed as structured tool_calls
-                if (preg_match('/<function=([a-zA-Z0-9_-]+)>/', $content, $fnMatch)) {
-                    $toolName = $fnMatch[1];
-                    $toolArgs = [];
-                    if (preg_match_all('/<parameter=([a-zA-Z0-9_-]+)>\s*(.*?)\s*<\/parameter>/s', $content, $paramMatches, PREG_SET_ORDER)) {
-                        foreach ($paramMatches as $pm) {
-                            $val = trim($pm[2]);
-                            if (is_numeric($val)) {
-                                $val = strpos($val, '.') !== false ? (float)$val : (int)$val;
-                            }
-                            $toolArgs[$pm[1]] = $val;
-                        }
-                    }
-                    require_once __DIR__ . '/MCPService.php';
-                    $mcp = new MCPService();
-                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                    try {
-                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                        $executedCalls = [$dispatchResult];
-                    } catch (Throwable $e) {
-                        $executedCalls = [['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()]];
-                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
-                    }
-                    $summary = self::summarizeToolResults($executedCalls);
-                    $attempts[] = [
-                        'provider' => 'groq',
-                        'model' => $model,
-                        'http_code' => 200,
-                        'finish_reason' => $finishReason,
-                        'tokens_in' => $tokensIn,
-                        'tokens_out' => $tokensOut,
-                        'error' => null
-                    ];
-                    return [
-                        'success' => true,
-                        'answer' => $summary,
-                        'model' => $model,
-                        'tool_calls' => $executedCalls,
-                        'tokens_out' => $tokensOut,
-                    ];
-                }
-
-                if (!empty($content)) {
-                    if (self::isDegenerateRepetition($content)) {
-                        $attempts[] = [
-                            'provider' => 'groq',
-                            'model' => $model,
-                            'http_code' => 200,
-                            'finish_reason' => 'repetition_loop',
-                            'tokens_in' => $tokensIn,
-                            'tokens_out' => $tokensOut,
-                            'error' => 'Degenerate repetition loop detected in model output'
-                        ];
-                        error_log("Verbose AI attempt failure: [groq/{$model}] Degenerate repetition loop detected");
-                        continue;
-                    }
-                    $attempts[] = [
-                        'provider' => 'groq',
-                        'model' => $model,
-                        'http_code' => 200,
-                        'finish_reason' => $finishReason,
-                        'tokens_in' => $tokensIn,
-                        'tokens_out' => $tokensOut,
-                        'error' => null
-                    ];
-                    return [
-                        'success' => true,
-                        'answer' => $content,
-                        'model' => $model,
-                        'tool_calls' => [],
-                        'tokens_out' => $tokensOut,
-                    ];
-                } else {
-                    $emptyReason = ($finishReason === 'length')
-                        ? 'Empty content: max_tokens exhausted during reasoning (finish_reason=length)'
-                        : "Empty content returned by model (finish_reason={$finishReason})";
-                    $attempts[] = [
-                        'provider' => 'groq',
-                        'model' => $model,
-                        'http_code' => 200,
-                        'finish_reason' => $finishReason,
-                        'tokens_in' => $tokensIn,
-                        'tokens_out' => $tokensOut,
-                        'error' => $emptyReason
-                    ];
-                    error_log("Verbose AI attempt failure: [groq/{$model}] {$emptyReason}");
-                    self::logIssue($userId, 'empty_content', 'FINISH_REASON_' . strtoupper($finishReason), "Groq {$model} empty content: {$emptyReason}");
-                    continue;
-                }
-            } else {
+            // Return the single model round; AgentLoop executes any tools.
+            if (!empty($toolCalls)) {
                 $attempts[] = [
                     'provider' => 'groq',
                     'model' => $model,
@@ -2122,17 +2066,90 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'finish_reason' => $finishReason,
                     'tokens_in' => $tokensIn,
                     'tokens_out' => $tokensOut,
-                    'error' => 'No message content in choice'
+                    'error' => null
                 ];
-                continue;
+                return [
+                    'text' => $text,
+                    'tool_calls' => $toolCalls,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null,
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => $finishReason,
+                ];
             }
+
+            // No tool calls: content is the final answer.
+            if ($text !== null) {
+                if (self::isDegenerateRepetition($text)) {
+                    $attempts[] = [
+                        'provider' => 'groq',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => 'repetition_loop',
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => 'Degenerate repetition loop detected in model output',
+                    ];
+                    error_log("Verbose AI attempt failure: [groq/{$model}] Degenerate repetition loop detected");
+                    continue;
+                }
+                $attempts[] = [
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null
+                ];
+                return [
+                    'text' => $text,
+                    'tool_calls' => [],
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null,
+                    'provider' => 'groq',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => $finishReason,
+                ];
+            }
+
+            // Empty content: try next model.
+            $emptyReason = ($finishReason === 'length')
+                ? 'Empty content: max_tokens exhausted during reasoning (finish_reason=length)'
+                : "Empty content returned by model (finish_reason={$finishReason})";
+            $attempts[] = [
+                'provider' => 'groq',
+                'model' => $model,
+                'http_code' => 200,
+                'finish_reason' => $finishReason,
+                'tokens_in' => $tokensIn,
+                'tokens_out' => $tokensOut,
+                'error' => $emptyReason
+            ];
+            error_log("Verbose AI attempt failure: [groq/{$model}] {$emptyReason}");
+            self::logIssue($userId, 'empty_content', 'FINISH_REASON_' . strtoupper($finishReason), 'groq {$model} empty content: {$emptyReason}');
+            continue;
         }
-        return ['success' => false, 'error' => 'All Groq models failed', 'attempts' => $attempts];
+        return [
+            'text' => null,
+            'tool_calls' => [],
+            'tokens_in' => 0,
+            'tokens_out' => 0,
+            'error' => 'All groq models failed',
+            'provider' => 'groq',
+            'model' => null,
+            'http_code' => null,
+            'attempts' => $attempts,
+        ];
     }
 
     private function callGroqStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['qwen/qwen3.8-27b'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://api.groq.com/openai/v1/chat/completions";
-        $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
 
         foreach ($models as $model) {
@@ -2342,9 +2359,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'attempts' => $attempts];
     }
 
-    private function callOpenRouterModels($systemPrompt, $userPrompt, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, $includeReasoning = false, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
+    private function callOpenRouterModels(array $messages, array $tools, array $models = ['meta-llama/llama-3.3-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, $includeReasoning = false, $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://openrouter.ai/api/v1/chat/completions";
-        $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
 
         foreach ($models as $model) {
@@ -2437,124 +2453,27 @@ GROUNDING & KNOWLEDGE GUIDELINES:
 
             self::logAIUsage('openrouter', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
 
+            // Single model round: parse text + structured tool calls only.
+            // Tool execution and multi-step looping are owned by AgentLoop.
             $finishReason = $res['data']['choices'][0]['finish_reason'] ?? 'stop';
             $msg = $res['data']['choices'][0]['message'] ?? null;
-            if (!empty($msg['tool_calls'])) {
-                // Tool call detected
-                require_once __DIR__ . '/MCPService.php';
-                $mcp = new MCPService();
-                $executedCalls = [];
-                $stepMessages = $messages;
-                $stepMessages[] = $msg;
-
+            $text = isset($msg['content']) ? trim((string)($msg['content'] ?? '')) : null;
+            if ($text === '') {
+                $text = null;
+            }
+            $toolCalls = [];
+            if (!empty($msg['tool_calls']) && is_array($msg['tool_calls'])) {
                 foreach ($msg['tool_calls'] as $tc) {
-                    $toolName = $tc['function']['name'] ?? '';
-                    $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
-                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                    try {
-                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                        $executedCalls[] = $dispatchResult;
-                        $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
-                    } catch (Throwable $e) {
-                        $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
-                        $resStr = json_encode(['error' => $e->getMessage()]);
-                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
-                    }
-                    $stepMessages[] = [
-                        'role' => 'tool',
-                        'tool_call_id' => $tc['id'],
-                        'content' => $resStr
-                    ];
-                }
-
-                $synthPayload = [
-                    'model' => $model,
-                    'temperature' => $temperature,
-                    'max_tokens' => $maxTokens,
-                    'messages' => $stepMessages
-                ];
-                $synthRes = $this->httpPost($url, $synthPayload, $headers);
-                if ($synthRes['success'] && isset($synthRes['data']['choices'][0]['message']['content'])) {
-                    $msg2 = $synthRes['data']['choices'][0]['message'];
-                    $content = trim($msg2['content'] ?? '');
-                    $reasoning = trim($msg2['reasoning'] ?? '');
-                    if (!empty($reasoning)) {
-                        $content = "<think>\n" . $reasoning . "\n</think>\n\n" . $content;
-                    }
-                    $attempts[] = [
-                        'provider' => 'openrouter',
-                        'model' => $model,
-                        'http_code' => 200,
-                        'finish_reason' => $finishReason,
-                        'tokens_in' => $tokensIn + ($synthRes['tokens_in'] ?? 0),
-                        'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
-                        'error' => null
-                    ];
-                    return [
-                        'success' => true,
-                        'answer' => $content,
-                        'model' => $model,
-                        'tool_calls' => $executedCalls,
-                        'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
+                    $toolCalls[] = [
+                        'id' => $tc['id'] ?? '',
+                        'name' => $tc['function']['name'] ?? '',
+                        'args' => json_decode($tc['function']['arguments'] ?? '{}', true) ?: [],
                     ];
                 }
             }
 
-            if (isset($msg['content'])) {
-                $content = trim($msg['content'] ?? '');
-                $reasoning = trim($msg['reasoning'] ?? '');
-
-                if (!empty($reasoning)) {
-                    $content = "<think>\n" . $reasoning . "\n</think>\n\n" . $content;
-                }
-
-                if (!empty($content)) {
-                    if (self::isDegenerateRepetition($content)) {
-                        $attempts[] = [
-                            'provider' => 'openrouter',
-                            'model' => $model,
-                            'http_code' => 200,
-                            'finish_reason' => 'repetition_loop',
-                            'tokens_in' => $tokensIn,
-                            'tokens_out' => $tokensOut,
-                            'error' => 'Degenerate repetition loop detected in model output'
-                        ];
-                        error_log("Verbose AI attempt failure: [openrouter/{$model}] Degenerate repetition loop detected");
-                        continue;
-                    }
-                    $attempts[] = [
-                        'provider' => 'openrouter',
-                        'model' => $model,
-                        'http_code' => 200,
-                        'finish_reason' => $finishReason,
-                        'tokens_in' => $tokensIn,
-                        'tokens_out' => $tokensOut,
-                        'error' => null
-                    ];
-                    return [
-                        'success' => true,
-                        'answer' => $content,
-                        'model' => $model,
-                        'tool_calls' => [],
-                        'tokens_out' => $tokensOut,
-                    ];
-                } else {
-                    $emptyReason = ($finishReason === 'length')
-                        ? 'Empty content: max_tokens exhausted during reasoning (finish_reason=length)'
-                        : "Empty content returned by model (finish_reason={$finishReason})";
-                    $attempts[] = [
-                        'provider' => 'openrouter',
-                        'model' => $model,
-                        'http_code' => 200,
-                        'finish_reason' => $finishReason,
-                        'tokens_in' => $tokensIn,
-                        'tokens_out' => $tokensOut,
-                        'error' => $emptyReason
-                    ];
-                    error_log("Verbose AI attempt failure: [openrouter/{$model}] {$emptyReason}");
-                    continue;
-                }
-            } else {
+            // Return the single model round; AgentLoop executes any tools.
+            if (!empty($toolCalls)) {
                 $attempts[] = [
                     'provider' => 'openrouter',
                     'model' => $model,
@@ -2562,17 +2481,90 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'finish_reason' => $finishReason,
                     'tokens_in' => $tokensIn,
                     'tokens_out' => $tokensOut,
-                    'error' => 'No message content in choice'
+                    'error' => null
                 ];
-                continue;
+                return [
+                    'text' => $text,
+                    'tool_calls' => $toolCalls,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null,
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => $finishReason,
+                ];
             }
+
+            // No tool calls: content is the final answer.
+            if ($text !== null) {
+                if (self::isDegenerateRepetition($text)) {
+                    $attempts[] = [
+                        'provider' => 'openrouter',
+                        'model' => $model,
+                        'http_code' => 200,
+                        'finish_reason' => 'repetition_loop',
+                        'tokens_in' => $tokensIn,
+                        'tokens_out' => $tokensOut,
+                        'error' => 'Degenerate repetition loop detected in model output',
+                    ];
+                    error_log("Verbose AI attempt failure: [openrouter/{$model}] Degenerate repetition loop detected");
+                    continue;
+                }
+                $attempts[] = [
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => 200,
+                    'finish_reason' => $finishReason,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null
+                ];
+                return [
+                    'text' => $text,
+                    'tool_calls' => [],
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null,
+                    'provider' => 'openrouter',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => $finishReason,
+                ];
+            }
+
+            // Empty content: try next model.
+            $emptyReason = ($finishReason === 'length')
+                ? 'Empty content: max_tokens exhausted during reasoning (finish_reason=length)'
+                : "Empty content returned by model (finish_reason={$finishReason})";
+            $attempts[] = [
+                'provider' => 'openrouter',
+                'model' => $model,
+                'http_code' => 200,
+                'finish_reason' => $finishReason,
+                'tokens_in' => $tokensIn,
+                'tokens_out' => $tokensOut,
+                'error' => $emptyReason
+            ];
+            error_log("Verbose AI attempt failure: [openrouter/{$model}] {$emptyReason}");
+            self::logIssue($userId, 'empty_content', 'FINISH_REASON_' . strtoupper($finishReason), 'openrouter {$model} empty content: {$emptyReason}');
+            continue;
         }
-        return ['success' => false, 'error' => 'All OpenRouter models failed', 'attempts' => $attempts];
+        return [
+            'text' => null,
+            'tool_calls' => [],
+            'tokens_in' => 0,
+            'tokens_out' => 0,
+            'error' => 'All openrouter models failed',
+            'provider' => 'openrouter',
+            'model' => null,
+            'http_code' => null,
+            'attempts' => $attempts,
+        ];
     }
 
     private function callOpenRouterStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['meta-llama/llama-3.3-70b-instruct'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://openrouter.ai/api/v1/chat/completions";
-        $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
 
         foreach ($models as $model) {
@@ -2778,9 +2770,8 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'attempts' => $attempts];
     }
 
-    private function callNvidiaModels($systemPrompt, $userPrompt, $history = [], array $models = ['nvidia/llama-3.1-nemotron-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
+    private function callNvidiaModels(array $messages, array $tools, array $models = ['nvidia/llama-3.1-nemotron-70b-instruct'], $temperature = 0.4, $maxTokens = 4096, $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://integrate.api.nvidia.com/v1/chat/completions";
-        $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
 
         foreach ($models as $model) {
@@ -2867,65 +2858,52 @@ GROUNDING & KNOWLEDGE GUIDELINES:
 
             self::logAIUsage('nvidia', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
 
+            // Single model round: parse text + structured tool calls only.
+            // Tool execution and multi-step looping are owned by AgentLoop.
             $finishReason = $res['data']['choices'][0]['finish_reason'] ?? 'stop';
             $msg = $res['data']['choices'][0]['message'] ?? null;
-            if (!empty($msg['tool_calls'])) {
-                require_once __DIR__ . '/MCPService.php';
-                $mcp = new MCPService();
-                $executedCalls = [];
-                $stepMessages = $messages;
-                $stepMessages[] = $msg;
-
+            $text = isset($msg['content']) ? trim((string)($msg['content'] ?? '')) : null;
+            if ($text === '') {
+                $text = null;
+            }
+            $toolCalls = [];
+            if (!empty($msg['tool_calls']) && is_array($msg['tool_calls'])) {
                 foreach ($msg['tool_calls'] as $tc) {
-                    $toolName = $tc['function']['name'] ?? '';
-                    $toolArgs = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
-                    $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                    try {
-                        $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                        $executedCalls[] = $dispatchResult;
-                        $resStr = is_string($dispatchResult['result']) ? $dispatchResult['result'] : json_encode($dispatchResult['result'], JSON_UNESCAPED_UNICODE);
-                    } catch (Throwable $e) {
-                        $executedCalls[] = ['success' => false, 'tool' => $toolName, 'args' => $toolArgs, 'error' => $e->getMessage()];
-                        $resStr = json_encode(['error' => $e->getMessage()]);
-                        self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
-                    }
-                    $stepMessages[] = [
-                        'role' => 'tool',
-                        'tool_call_id' => $tc['id'],
-                        'content' => $resStr
+                    $toolCalls[] = [
+                        'id' => $tc['id'] ?? '',
+                        'name' => $tc['function']['name'] ?? '',
+                        'args' => json_decode($tc['function']['arguments'] ?? '{}', true) ?: [],
                     ];
                 }
+            }
 
-                $synthPayload = [
-                    'model' => $model,
-                    'temperature' => $temperature,
-                    'max_tokens' => $maxTokens,
-                    'messages' => $stepMessages
-                ];
-                $synthRes = $this->httpPost($url, $synthPayload, $headers);
-                $summary = !empty($synthRes['answer']) ? $synthRes['answer'] : self::summarizeToolResults($executedCalls);
-
+            // Return the single model round; AgentLoop executes any tools.
+            if (!empty($toolCalls)) {
                 $attempts[] = [
                     'provider' => 'nvidia',
                     'model' => $model,
                     'http_code' => 200,
                     'finish_reason' => $finishReason,
-                    'tokens_in' => $tokensIn + ($synthRes['tokens_in'] ?? 0),
-                    'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
                     'error' => null
                 ];
                 return [
-                    'success' => true,
-                    'answer' => $summary,
+                    'text' => $text,
+                    'tool_calls' => $toolCalls,
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null,
+                    'provider' => 'nvidia',
                     'model' => $model,
-                    'tool_calls' => $executedCalls,
-                    'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
+                    'http_code' => $httpCode,
+                    'finish_reason' => $finishReason,
                 ];
             }
 
-            $content = trim($res['answer'] ?? '');
-            if (!empty($content)) {
-                if (self::isDegenerateRepetition($content)) {
+            // No tool calls: content is the final answer.
+            if ($text !== null) {
+                if (self::isDegenerateRepetition($text)) {
                     $attempts[] = [
                         'provider' => 'nvidia',
                         'model' => $model,
@@ -2933,7 +2911,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                         'finish_reason' => 'repetition_loop',
                         'tokens_in' => $tokensIn,
                         'tokens_out' => $tokensOut,
-                        'error' => 'Degenerate repetition loop detected in model output'
+                        'error' => 'Degenerate repetition loop detected in model output',
                     ];
                     error_log("Verbose AI attempt failure: [nvidia/{$model}] Degenerate repetition loop detected");
                     continue;
@@ -2948,36 +2926,50 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'error' => null
                 ];
                 return [
-                    'success' => true,
-                    'answer' => $content,
-                    'model' => $model,
+                    'text' => $text,
                     'tool_calls' => [],
-                    'tokens_out' => $tokensOut,
-                ];
-            } else {
-                $emptyReason = ($finishReason === 'length')
-                    ? 'Empty content: max_tokens exhausted during reasoning (finish_reason=length)'
-                    : "Empty content returned by model (finish_reason={$finishReason})";
-                $attempts[] = [
-                    'provider' => 'nvidia',
-                    'model' => $model,
-                    'http_code' => 200,
-                    'finish_reason' => $finishReason,
                     'tokens_in' => $tokensIn,
                     'tokens_out' => $tokensOut,
-                    'error' => $emptyReason
+                    'error' => null,
+                    'provider' => 'nvidia',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => $finishReason,
                 ];
-                error_log("Verbose AI attempt failure: [nvidia/{$model}] {$emptyReason}");
-                self::logIssue($userId, 'empty_content', 'FINISH_REASON_' . strtoupper($finishReason), "NVIDIA {$model} empty content: {$emptyReason}");
-                continue;
             }
+
+            // Empty content: try next model.
+            $emptyReason = ($finishReason === 'length')
+                ? 'Empty content: max_tokens exhausted during reasoning (finish_reason=length)'
+                : "Empty content returned by model (finish_reason={$finishReason})";
+            $attempts[] = [
+                'provider' => 'nvidia',
+                'model' => $model,
+                'http_code' => 200,
+                'finish_reason' => $finishReason,
+                'tokens_in' => $tokensIn,
+                'tokens_out' => $tokensOut,
+                'error' => $emptyReason
+            ];
+            error_log("Verbose AI attempt failure: [nvidia/{$model}] {$emptyReason}");
+            self::logIssue($userId, 'empty_content', 'FINISH_REASON_' . strtoupper($finishReason), 'nvidia {$model} empty content: {$emptyReason}');
+            continue;
         }
-        return ['success' => false, 'error' => 'All NVIDIA models failed', 'attempts' => $attempts];
+        return [
+            'text' => null,
+            'tool_calls' => [],
+            'tokens_in' => 0,
+            'tokens_out' => 0,
+            'error' => 'All nvidia models failed',
+            'provider' => 'nvidia',
+            'model' => null,
+            'http_code' => null,
+            'attempts' => $attempts,
+        ];
     }
 
     private function callNvidiaStreamModels($systemPrompt, $userPrompt, $onToken, $history = [], array $models = ['nvidia/llama-3.1-nemotron-70b-instruct'], array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $url = "https://integrate.api.nvidia.com/v1/chat/completions";
-        $messages = $this->buildChatMessages($systemPrompt, $userPrompt, $history);
         $openAiTools = !empty($tools) ? self::formatToolsForOpenAI($tools) : [];
 
         foreach ($models as $model) {
@@ -3182,7 +3174,7 @@ GROUNDING & KNOWLEDGE GUIDELINES:
         return ['success' => false, 'attempts' => $attempts];
     }
 
-    private function callGeminiModels($systemPrompt, $userPrompt, $history = [], array $models = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'], $temperature = 0.4, $maxTokens = 4096, array $tools = [], $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
+    private function callGeminiModels(array $messages, array $tools, array $models = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'], $temperature = 0.4, $maxTokens = 4096, $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
         $contents = [];
         if (!empty($history) && is_array($history)) {
             $recent = array_slice($history, -10);
@@ -3274,12 +3266,85 @@ GROUNDING & KNOWLEDGE GUIDELINES:
             }
 
             self::logAIUsage('gemini', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
+            // Single model round: parse text + function calls only (Gemini format).
+            // Tool execution and multi-step looping are owned by AgentLoop.
+            $finishReason = 'STOP';
+            $text = null;
+            $toolCalls = [];
+            $geminiContents = [];
+            foreach ($messages as $m) {
+                $role = $m['role'] ?? 'user';
+                if ($role === 'assistant' || $role === 'ai') {
+                    $gRole = 'model';
+                } elseif ($role === 'tool') {
+                    $gRole = 'user';
+                } else {
+                    $gRole = 'user';
+                }
+                $parts = [['text' => $m['content'] ?? '']];
+                $geminiContents[] = ['role' => $gRole, 'parts' => $parts];
+            }
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($this->geminiApiKey);
+            $payload = [
+                'contents' => $geminiContents,
+                'generationConfig' => [
+                    'temperature' => $temperature,
+                    'maxOutputTokens' => $maxTokens
+                ]
+            ];
+            if (!empty($tools)) {
+                $geminiTools = self::formatToolsForGemini($tools);
+                $payload['tools'] = [['functionDeclarations' => $geminiTools]];
+            }
+            $res = $this->httpPost($url, $payload, ['Content-Type: application/json']);
+            $httpCode = $res['code'] ?? 0;
+            $latencyMs = $res['latency_ms'] ?? 0;
+            $tokensIn = $res['tokens_in'] ?? 0;
+            $tokensOut = $res['tokens_out'] ?? 0;
+            $errSnippet = substr($res['error'] ?? '', 0, 200);
+
+            if ($httpCode === 429) {
+                $attempts[] = [
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => 429,
+                    'error' => $errSnippet ?: 'Rate limit exceeded (429)',
+                ];
+                error_log("Verbose AI attempt failure: [gemini/{$model}] HTTP 429: {$errSnippet}");
+                self::logAIUsage('gemini', $model, $tier, $userId, '429', 429, $latencyMs, $tokensIn, $tokensOut, 'rate_limited');
+                self::logIssue($userId, 'rate_limited', 'HTTP_429_GEMINI', "Gemini model {$model} rate limit");
+                continue;
+            } elseif (!empty($res['is_timeout'])) {
+                $attempts[] = [
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'error' => "Timed out after {$latencyMs}ms",
+                ];
+                error_log("Verbose AI attempt failure: [gemini/{$model}] timed out after {$latencyMs}ms");
+                self::logAIUsage('gemini', $model, $tier, $userId, 'timeout', $httpCode, $latencyMs, $tokensIn, $tokensOut, 'timeout');
+                self::logIssue($userId, 'timeout', 'TIMEOUT_GEMINI', "Gemini model {$model} timed out after {$latencyMs}ms");
+                continue;
+            } elseif (!$res['success']) {
+                $attempts[] = [
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'error' => $errSnippet ?: "API error {$httpCode}",
+                ];
+                error_log("Verbose AI attempt failure: [gemini/{$model}] HTTP {$httpCode}: {$errSnippet}");
+                $errType = "http_{$httpCode}";
+                self::logAIUsage('gemini', $model, $tier, $userId, 'error', $httpCode, $latencyMs, $tokensIn, $tokensOut, $errType);
+                self::logIssue($userId, 'model_error', 'HTTP_' . $httpCode . '_GEMINI', "Gemini model {$model} failed: {$errSnippet}");
+                continue;
+            }
+
+            self::logAIUsage('gemini', $model, $tier, $userId, 'ok', $httpCode, $latencyMs, $tokensIn, $tokensOut, null);
 
             $candidate = $res['data']['candidates'][0] ?? null;
             $finishReason = $candidate['finishReason'] ?? 'STOP';
             $parts = $candidate['content']['parts'] ?? [];
 
-            // Check for functionCall
             $funcCall = null;
             foreach ($parts as $p) {
                 if (!empty($p['functionCall'])) {
@@ -3288,106 +3353,21 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                 }
             }
 
-            if ($funcCall) {
-                // Autonomous tool call detected
-                $toolName = $funcCall['name'] ?? '';
-                $toolArgs = (array)($funcCall['args'] ?? []);
-                require_once __DIR__ . '/MCPService.php';
-                $mcp = new MCPService();
-                $executedCalls = [];
-
-                $toolArgs = $this->prepareToolArgs($toolName, $toolArgs, $bookId);
-                try {
-                    $dispatchResult = $mcp->dispatchTool($toolName, $toolArgs, $bookId);
-                    $executedCalls[] = $dispatchResult;
-                    $toolResultData = $dispatchResult['result'];
-                } catch (Throwable $e) {
-                    $executedCalls[] = [
-                        'success' => false,
-                        'tool' => $toolName,
-                        'args' => $toolArgs,
-                        'error' => $e->getMessage()
-                    ];
-                    $toolResultData = ['error' => $e->getMessage()];
-                    self::logIssue($userId, 'tool_error', 'TOOL_' . strtoupper($toolName) . '_FAIL', substr($e->getMessage(), 0, 100));
-                }
-
-                // Feed functionResponse back to Gemini for final grounded synthesis
-                // Fix: Ensure empty args are encoded as empty JSON object {}, not empty array []
-                $sanitizedCandidateContent = $candidate['content'];
-                if (!empty($sanitizedCandidateContent['parts']) && is_array($sanitizedCandidateContent['parts'])) {
-                    foreach ($sanitizedCandidateContent['parts'] as &$part) {
-                        if (isset($part['functionCall']['args']) && empty($part['functionCall']['args'])) {
-                            $part['functionCall']['args'] = (object)[];
-                        }
-                    }
-                    unset($part);
-                }
-
-                $turnContents = $contents;
-                $turnContents[] = $sanitizedCandidateContent; // Model's functionCall turn
-                $turnContents[] = [
-                    'role' => 'user',
-                    'parts' => [
-                        [
-                            'functionResponse' => [
-                                'name' => $toolName,
-                                'response' => [
-                                    'name' => $toolName,
-                                    'content' => is_array($toolResultData) ? $toolResultData : ['result' => $toolResultData]
-                                ]
-                            ]
-                        ]
-                    ]
-                ];
-
-                $synthPayload = [
-                    'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
-                    'contents' => $turnContents,
-                    'generationConfig' => [
-                        'temperature' => $temperature,
-                        'maxOutputTokens' => $maxTokens
-                    ]
-                ];
-                if (!empty($geminiTools)) {
-                    $synthPayload['tools'] = [['functionDeclarations' => $geminiTools]];
-                }
-                $synthRes = $this->httpPost($url, $synthPayload, ['Content-Type: application/json']);
-                if ($synthRes['success'] && !empty($synthRes['answer'])) {
-                    $attempts[] = [
-                        'provider' => 'gemini',
-                        'model' => $model,
-                        'http_code' => 200,
-                        'finish_reason' => $finishReason,
-                        'tokens_in' => $tokensIn + ($synthRes['tokens_in'] ?? 0),
-                        'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
-                        'error' => null
-                    ];
-                    return [
-                        'success' => true,
-                        'answer' => $synthRes['answer'],
-                        'model' => $model,
-                        'tool_calls' => $executedCalls,
-                        'tokens_out' => $tokensOut + ($synthRes['tokens_out'] ?? 0),
-                    ];
-                } else {
-                    $synthErr = substr($synthRes['error'] ?? 'Synthesis error', 0, 200);
-                    $attempts[] = [
-                        'provider' => 'gemini',
-                        'model' => $model,
-                        'http_code' => $synthRes['code'] ?? 0,
-                        'finish_reason' => 'synth_error',
-                        'tokens_in' => $tokensIn,
-                        'tokens_out' => $tokensOut,
-                        'error' => "Function call synthesis failed: {$synthErr}"
-                    ];
-                    error_log("Verbose AI attempt failure: [gemini/{$model}] synthesis error: {$synthErr}");
-                    continue;
+            foreach ($parts as $p) {
+                if (!empty($p['text'])) {
+                    $text = $p['text'];
                 }
             }
+            if ($funcCall) {
+                $toolCalls[] = [
+                    'id' => 'gemini_' . uniqid(),
+                    'name' => $funcCall['name'] ?? '',
+                    'args' => (array)($funcCall['args'] ?? []),
+                ];
+            }
 
-            $answerText = trim($candidate['content']['parts'][0]['text'] ?? $res['answer'] ?? '');
-            if (!empty($answerText)) {
+            // Return the single model round; AgentLoop executes any tools.
+            if (!empty($toolCalls)) {
                 $attempts[] = [
                     'provider' => 'gemini',
                     'model' => $model,
@@ -3398,14 +3378,20 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'error' => null
                 ];
                 return [
-                    'success' => true,
-                    'answer' => $answerText,
-                    'model' => $model,
-                    'tool_calls' => [],
+                    'text' => $text,
+                    'tool_calls' => $toolCalls,
+                    'tokens_in' => $tokensIn,
                     'tokens_out' => $tokensOut,
+                    'error' => null,
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => $finishReason,
                 ];
-            } else {
-                $emptyReason = "Empty text response from Gemini (finishReason={$finishReason})";
+            }
+
+            // No tool calls: content is the final answer.
+            if ($text !== null) {
                 $attempts[] = [
                     'provider' => 'gemini',
                     'model' => $model,
@@ -3413,13 +3399,44 @@ GROUNDING & KNOWLEDGE GUIDELINES:
                     'finish_reason' => $finishReason,
                     'tokens_in' => $tokensIn,
                     'tokens_out' => $tokensOut,
-                    'error' => $emptyReason
+                    'error' => null
                 ];
-                error_log("Verbose AI attempt failure: [gemini/{$model}] {$emptyReason}");
-                continue;
+                return [
+                    'text' => $text,
+                    'tool_calls' => [],
+                    'tokens_in' => $tokensIn,
+                    'tokens_out' => $tokensOut,
+                    'error' => null,
+                    'provider' => 'gemini',
+                    'model' => $model,
+                    'http_code' => $httpCode,
+                    'finish_reason' => $finishReason,
+                ];
             }
+
+            // Empty content: try next model.
+            $attempts[] = [
+                'provider' => 'gemini',
+                'model' => $model,
+                'http_code' => $httpCode,
+                'finish_reason' => $finishReason,
+                'tokens_in' => $tokensIn,
+                'tokens_out' => $tokensOut,
+                'error' => 'Empty content returned by model',
+            ];
+            continue;
         }
-        return ['success' => false, 'error' => 'All Gemini models attempted', 'attempts' => $attempts];
+        return [
+            'text' => null,
+            'tool_calls' => [],
+            'tokens_in' => 0,
+            'tokens_out' => 0,
+            'error' => 'All Gemini models failed',
+            'provider' => 'gemini',
+            'model' => null,
+            'http_code' => null,
+            'attempts' => $attempts,
+        ];
     }
 
     private function httpStream($url, $data, $headers, $onToken, &$accumulated, &$toolCalls = [], &$meta = []) {

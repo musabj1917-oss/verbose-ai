@@ -630,6 +630,65 @@ if ($action === 'mcp_internal_tools') {
     exit;
 }
 
+// Resume an agent run that is waiting on user confirmation (state_token).
+if ($action === 'resume_agent') {
+    $currentUser = AuthService::getCurrentUserProfile();
+    if (!$currentUser) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'error' => 'Login required']);
+        exit;
+    }
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $token = trim($input['state_token'] ?? '');
+    if (empty($token)) {
+        echo json_encode(['success' => false, 'error' => 'state_token is required']);
+        exit;
+    }
+    $stateFile = sys_get_temp_dir() . '/verbose_agent_' . $token . '.json';
+    if (!file_exists($stateFile)) {
+        echo json_encode(['success' => false, 'error' => 'Invalid or expired confirmation token']);
+        exit;
+    }
+    $state = json_decode(@file_get_contents($stateFile), true);
+    if (!$state) {
+        echo json_encode(['success' => false, 'error' => 'Unable to read confirmation state']);
+        exit;
+    }
+    $userId = $currentUser['id'] ?? null;
+    $result = $aiService->runAgentLoop(
+        $state['messages'] ?? [],
+        $state['tools'] ?? [],
+        $state['provider'] ?? 'groq',
+        $state['models'] ?? [],
+        $state['temperature'] ?? 0.4,
+        $state['maxTokens'] ?? 4096,
+        $state['bookId'] ?? null,
+        $state['tier'] ?? 'medium',
+        $userId,
+        $attempts = [],
+        8,
+        25000,
+        $state['includeReasoning'] ?? false,
+        $token
+    );
+    // Consumed token: remove state file so it cannot be reused.
+    @unlink($stateFile);
+    echo json_encode([
+        'success' => !empty($result['success']) && empty($result['needs_confirmation']),
+        'answer' => $result['answer'] ?? null,
+        'tool_calls' => $result['tool_calls'] ?? [],
+        'steps' => $result['steps'] ?? 0,
+        'tokens_out' => $result['tokens_out'] ?? 0,
+        'provider' => $result['provider'] ?? null,
+        'model' => $result['model'] ?? null,
+        'needs_confirmation' => !empty($result['needs_confirmation']),
+        'state_token' => $result['state_token'] ?? null,
+        'pending_tool' => $result['pending_tool'] ?? null,
+        'error' => $result['error'] ?? null,
+    ]);
+    exit;
+}
+
 if ($action === 'save_mcp_oauth_settings') {
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
     $selfEmail = trim($input['self_email'] ?? '');
@@ -895,6 +954,9 @@ if ($action === 'query' || $action === 'scan_image') {
         'tool_calls' => $result['tool_calls'] ?? [],
         'has_image' => !empty($image),
         'tier' => $tier,
+        'needs_confirmation' => !empty($result['needs_confirmation']),
+        'state_token' => $result['state_token'] ?? null,
+        'pending_tool' => $result['pending_tool'] ?? null,
         'quota' => [
             'is_unlimited' => $quotaDeduction['is_unlimited'] ?? false,
             'is_premium' => $quotaDeduction['is_premium'] ?? false,
