@@ -1,11 +1,41 @@
 <?php
 error_reporting(E_ALL & ~E_DEPRECATED);
 header('Content-Type: application/json');
+
+// --- Backend hardening: always return JSON, never a crash/HTML error page ---
+function jsonApiError(string $message, int $httpCode = 500): void {
+    if (!headers_sent()) {
+        http_response_code($httpCode);
+        header('Content-Type: application/json; charset=utf-8');
+    }
+    echo json_encode(['success' => false, 'error' => $message]);
+    exit;
+}
+
+set_exception_handler(function ($e) {
+    jsonApiError('Server error: ' . $e->getMessage(), 500);
+});
+
+register_shutdown_function(function () {
+    $err = error_get_last();
+    if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+        jsonApiError('Server error: ' . ($err['message'] ?? 'Unknown fatal error'), 500);
+    }
+});
+
 require_once __DIR__ . '/../src/BookService.php';
 require_once __DIR__ . '/../src/Embedder.php';
 require_once __DIR__ . '/../src/AIService.php';
 require_once __DIR__ . '/../src/AuthService.php';
 require_once __DIR__ . '/../src/MCPService.php';
+
+// --- Missing environment variable check ---
+$requiredEnv = ['DATABASE_URL', 'GROQ_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'NVIDIA_API_KEY'];
+$missing = array_filter($requiredEnv, fn($k) => empty(Config::get($k)));
+if (!empty($missing)) {
+    jsonApiError('Server not configured: missing ' . implode(', ', $missing), 500);
+}
+
 $action = $_GET['action'] ?? '';
 $bookService = new BookService();
 $aiService = new AIService();

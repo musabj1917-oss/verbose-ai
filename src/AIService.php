@@ -52,10 +52,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'nvidia',
-                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'moonshotai/kimi-k3.1-pro', 'meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'nvidia/nemotron-3-ultra-550b-a55b'],
+                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct', 'deepseek-ai/deepseek-r1', 'nvidia/nemotron-3-ultra-550b-a55b'],
                 'temperature' => 0.3,
                 'max_tokens' => 6000,
-                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'moonshotai/kimi-k3.1-pro', 'meta/llama-3.3-70b-instruct']
+                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct']
             ],
             [
                 'step' => 3,
@@ -86,10 +86,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'nvidia',
-                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'moonshotai/kimi-k3.1-pro', 'meta/llama-3.3-70b-instruct', 'meta/llama-3.1-8b-instruct'],
+                'models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct', 'meta/llama-3.1-8b-instruct'],
                 'temperature' => 0.4,
                 'max_tokens' => 4096,
-                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'moonshotai/kimi-k3.1-pro', 'meta/llama-3.3-70b-instruct']
+                'stream_models' => ['nvidia/llama-3.1-nemotron-70b-instruct', 'meta/llama-3.3-70b-instruct']
             ],
             [
                 'step' => 3,
@@ -120,10 +120,10 @@ class AIService {
             [
                 'step' => 2,
                 'provider' => 'nvidia',
-                'models' => ['meta/llama-3.1-8b-instruct', 'moonshotai/kimi-k3.1-pro', 'nvidia/llama-3.1-nemotron-70b-instruct'],
+                'models' => ['meta/llama-3.1-8b-instruct', 'nvidia/llama-3.1-nemotron-70b-instruct'],
                 'temperature' => 0.5,
                 'max_tokens' => 4096,
-                'stream_models' => ['meta/llama-3.1-8b-instruct', 'moonshotai/kimi-k3.1-pro', 'nvidia/llama-3.1-nemotron-70b-instruct']
+                'stream_models' => ['meta/llama-3.1-8b-instruct', 'nvidia/llama-3.1-nemotron-70b-instruct']
             ],
             [
                 'step' => 3,
@@ -1681,9 +1681,15 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
 
     public static function formatToolsForGemini(array $tools): array {
         $decls = [];
+            $seenNamesGemini = [];
         foreach ($tools as $t) {
             $name = $t['name'] ?? '';
             if (empty($name)) continue;
+            if (in_array($name, $seenNamesGemini, true)) {
+                continue;
+            }
+            $seenNamesGemini[] = $name;
+
             $desc = $t['description'] ?? '';
             $schema = $t['inputSchema'] ?? [];
 
@@ -1717,6 +1723,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
 
     public static function formatToolsForOpenAI(array $tools): array {
         $formatted = [];
+            $seenNames = [];
         foreach ($tools as $t) {
             $name = $t['name'] ?? '';
             if (empty($name)) continue;
@@ -1750,6 +1757,15 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
                 $params['openWorldHint']
             );
 
+            // De-duplicate tool names (external MCP servers may expose duplicates).
+            if (in_array($name, $seenNames, true)) {
+                continue;
+            }
+            $seenNames[] = $name;
+
+            // Strip $defs/$definitions and dangling $ref that Groq cannot resolve.
+            self::stripSchemaRefs($params);
+
             $formatted[] = [
                 'type' => 'function',
                 'function' => [
@@ -1760,6 +1776,34 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
             ];
         }
         return $formatted;
+    }
+
+
+    /**
+     * Recursively strip JSON Schema $defs/$definitions and dangling $ref keys
+     * that Groq cannot resolve after top-level $defs removal.
+     *
+     * @param array|object $schema
+     * @return void
+     */
+    private static function stripSchemaRefs(&$schema): void {
+        if (is_array($schema)) {
+            foreach ($schema as $key => &$value) {
+                if ($key === '$ref' || $key === '$defs' || $key === 'definitions') {
+                    unset($schema[$key]);
+                    continue;
+                }
+                self::stripSchemaRefs($value);
+            }
+            unset($value);
+        } elseif (is_object($schema)) {
+            foreach ($schema as $key => $value) {
+                if ($key === '$ref' || $key === '$defs' || $key === 'definitions') {
+                    continue;
+                }
+                self::stripSchemaRefs($schema->$key);
+            }
+        }
     }
 
     public static function summarizeToolResults(array $toolCalls): string {
@@ -3175,40 +3219,37 @@ GROUNDING & KNOWLEDGE GUIDELINES:
     }
 
     private function callGeminiModels(array $messages, array $tools, array $models = ['gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'], $temperature = 0.4, $maxTokens = 4096, $bookId = null, string $tier = self::TIER_MEDIUM, ?int $userId = null, array &$attempts = []) {
+        // Extract system prompt and build contents from the shared message list.
+        $systemPrompt = '';
         $contents = [];
-        if (!empty($history) && is_array($history)) {
-            $recent = array_slice($history, -10);
-            foreach ($recent as $turn) {
-                if (!isset($turn['role'], $turn['content'])) continue;
-                $gRole = ($turn['role'] === 'ai' || $turn['role'] === 'assistant') ? 'model' : 'user';
-                $clean = trim(preg_replace('/<think>[\s\S]*?<\/think>/i', '', $turn['content']));
-                if (empty($clean)) continue;
-                if (mb_strlen($clean, 'UTF-8') > 1500) {
-                    $clean = mb_substr($clean, 0, 1500, 'UTF-8') . '...';
-                }
-                $contents[] = [
-                    'role' => $gRole,
-                    'parts' => [['text' => $clean]]
-                ];
+        foreach ($messages as $m) {
+            $role = $m['role'] ?? 'user';
+            if ($role === 'system') {
+                $systemPrompt = $m['content'] ?? '';
+                continue;
             }
+            $gRole = ($role === 'assistant' || $role === 'ai') ? 'model' : 'user';
+            $parts = [['text' => $m['content'] ?? '']];
+            $contents[] = ['role' => $gRole, 'parts' => $parts];
         }
-        $contents[] = [
-            'role' => 'user',
-            'parts' => [['text' => $userPrompt]]
-        ];
+        if (empty($contents)) {
+            $contents[] = ['role' => 'user', 'parts' => [['text' => '']]];
+        }
 
         $geminiTools = !empty($tools) ? self::formatToolsForGemini($tools) : [];
 
         foreach ($models as $model) {
             $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($this->geminiApiKey);
             $payload = [
-                'system_instruction' => ['parts' => [['text' => $systemPrompt]]],
                 'contents' => $contents,
                 'generationConfig' => [
                     'temperature' => $temperature,
                     'maxOutputTokens' => $maxTokens
                 ]
             ];
+            if (!empty($systemPrompt)) {
+                $payload['system_instruction'] = ['parts' => [['text' => $systemPrompt]]];
+            }
             if (!empty($geminiTools)) {
                 $payload['tools'] = [['functionDeclarations' => $geminiTools]];
             }
