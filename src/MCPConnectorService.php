@@ -121,6 +121,14 @@ class MCPConnectorService {
             }
         }
 
+        // Register automatically when the server allows it and no client ID was typed in
+        if ($authType === 'oauth' && $userClientId === '' && $userClientSecret === '' && !empty($probe['registration_endpoint'])) {
+            $oauthMode = 'dcr';
+            if ($scopes === '') {
+                $scopes = $probe['default_scopes'] ?? '';
+            }
+        }
+
         // Strictly disallow saving protected/non-public servers as 'none'
         if ($authType === 'none' && !empty($probe['requires_auth'])) {
             return [
