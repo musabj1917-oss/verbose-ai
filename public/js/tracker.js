@@ -164,7 +164,7 @@
           </div>
           <div class="vcb-text">
             <strong>Privacy &amp; Analytics Consent</strong>
-            <p>Verbose AI uses privacy-preserving first-party cookies to measure aggregate platform usage and maintain system reliability. We never track your query text, private documents, or Google account data. See our <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+            <p>First-party cookies help measure aggregate usage and keep Verbose AI reliable. We never track questions, private documents, or Google account data. See our <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
           </div>
           <div class="vcb-actions">
             <button type="button" id="vcb-decline" class="vcb-btn vcb-btn-decline">Decline</button>
@@ -183,15 +183,15 @@
           transform: translateX(-50%);
           width: calc(100% - 32px);
           max-width: 680px;
-          background: #0d0d12;
-          color: #e4e4e7;
-          border: 1px solid #27272a;
+          background: var(--paper, #070b16);
+          color: var(--ink, #fff);
+          border: 1px solid var(--rule, rgba(91, 140, 255, .32));
           border-radius: 12px;
-          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+          box-shadow: 0 12px 32px color-mix(in srgb, var(--paper, #070b16) 60%, transparent);
           padding: 16px 20px;
           z-index: 99999;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-          font-size: 13px;
+          font-family: inherit;
+          font-size: 14px;
           line-height: 1.5;
           transition: opacity 0.3s ease, transform 0.3s ease;
           box-sizing: border-box;
@@ -203,7 +203,7 @@
           flex-wrap: wrap;
         }
         .vcb-icon {
-          color: #a1a1aa;
+          color: var(--soft, #b4c0dc);
           display: flex;
           align-items: center;
           flex-shrink: 0;
@@ -213,18 +213,18 @@
         }
         .vcb-text strong {
           display: block;
-          font-size: 13px;
+          font-size: 14px;
           font-weight: 600;
-          color: #ffffff;
+          color: var(--ink, #fff);
           margin-bottom: 2px;
         }
         .vcb-text p {
           margin: 0;
-          color: #a1a1aa;
-          font-size: 12px;
+          color: var(--soft, #b4c0dc);
+          font-size: 14px;
         }
         .vcb-text a {
-          color: #38bdf8;
+          color: var(--margin, #5b8cff);
           text-decoration: underline;
         }
         .vcb-actions {
@@ -235,28 +235,39 @@
         .vcb-btn {
           cursor: pointer;
           font-family: inherit;
-          font-size: 12px;
+          font-size: 14px;
           font-weight: 600;
           padding: 8px 16px;
           border-radius: 6px;
           border: 1px solid transparent;
-          transition: all 0.15s ease;
+          transition: background-color 0.15s ease, color 0.15s ease;
         }
         .vcb-btn-decline {
-          background: #18181b;
-          color: #d4d4d8;
-          border-color: #3f3f46;
+          background: var(--paper, #070b16);
+          color: var(--soft, #b4c0dc);
+          border-color: var(--rule, rgba(91, 140, 255, .32));
         }
         .vcb-btn-decline:hover {
-          background: #27272a;
-          color: #ffffff;
+          background: var(--rule, rgba(91, 140, 255, .32));
+          color: var(--ink, #fff);
         }
         .vcb-btn-accept {
-          background: #ffffff;
-          color: #000000;
+          background: var(--ink, #fff);
+          color: var(--paper, #070b16);
         }
         .vcb-btn-accept:hover {
-          background: #e4e4e7;
+          background: var(--soft, #b4c0dc);
+        }
+        #verbose-consent-banner a:focus-visible,
+        #verbose-consent-banner button:focus-visible {
+          outline: 3px solid var(--margin, #5b8cff);
+          outline-offset: 3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          #verbose-consent-banner,
+          .vcb-btn {
+            transition: none;
+          }
         }
         @media (max-width: 540px) {
           #verbose-consent-banner {

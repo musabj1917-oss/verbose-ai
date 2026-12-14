@@ -15,34 +15,35 @@ if ($pdo) {
         $books = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } catch (Exception $e) {}
 }
-$desc = 'Ask your textbook a question and see the passages behind the answer. A study helper for students, with a free account.';
+$desc = 'A study helper for Grades 1–12 students: ask about textbook homework, work through the explanation, and check the passage. Useful for anyone learning from a book.';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Verbose AI: ask your textbook</title>
+  <title>Verbose AI | Textbook Homework Help</title>
   <meta name="description" content="<?= $desc ?>">
   <meta name="strix-verification" content="strix-verify-b73d3c8de782ddebd77ba3d0bc5d1f18">
   <meta name="google-site-verification" content="AbOBYNXisXp63l9nSAxLVfTJmx7gaJjawnQKn7TEd0E">
   <link rel="canonical" href="https://verboseai.vercel.app/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://verboseai.vercel.app/">
-  <meta property="og:title" content="Verbose AI: ask your textbook">
+  <meta property="og:title" content="Verbose AI | Textbook Homework Help">
   <meta property="og:description" content="<?= $desc ?>">
   <meta property="og:site_name" content="Verbose AI">
-  <meta property="og:image" content="https://verboseai.vercel.app/img/logo.svg">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="https://verboseai.vercel.app/img/study-workspace.webp">
+  <meta property="og:image:alt" content="An open science textbook with a leaf diagram on a dark blue desk.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"WebApplication","name":"Verbose AI","applicationCategory":"EducationalApplication","operatingSystem":"Web","url":"https://verboseai.vercel.app/","description":"Ask your textbook a question and see the passages behind the answer.","offers":{"@type":"Offer","price":"0","priceCurrency":"ETB"}}
+  {"@context":"https://schema.org","@type":"WebApplication","name":"Verbose AI","applicationCategory":"EducationalApplication","operatingSystem":"Web","url":"https://verboseai.vercel.app/","description":"A study helper for Grades 1–12 students and anyone learning from a book. Ask about textbook homework and check the passage behind the explanation.","offers":{"@type":"Offer","price":"0","priceCurrency":"ETB"}}
   </script>
   <style>
-    :root{--paper:#070b16;--ink:#fff;--soft:#b4c0dc;--rule:#223056;--margin:#5b8cff;--mark:#21438f;--white:#0d1425;
+    :root{--paper:#070b16;--ink:#fff;--soft:#b4c0dc;--rule:rgba(91,140,255,.32);--margin:#5b8cff;--mark:#21438f;--white:#070b16;
       --display:'Bricolage Grotesque',system-ui,sans-serif;--body:'Atkinson Hyperlegible',system-ui,sans-serif;--line:32px;--gutter:clamp(20px,7vw,104px)}
     :root{color-scheme:dark}
     *{box-sizing:border-box;margin:0;padding:0}
@@ -62,7 +63,7 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     .brand span.logo{width:38px;height:38px;border-radius:9px;background:var(--mark);display:grid;place-items:center}
     nav{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
     .btn{display:inline-block;background:var(--ink);color:var(--white);border:2px solid var(--ink);border-radius:8px;padding:8px 20px;font:700 1rem/28px var(--body);text-decoration:none;cursor:pointer}
-    .btn:hover{background:#cdd9ff;border-color:#cdd9ff}
+    .btn:hover{background:var(--soft);border-color:var(--soft)}
     .btn.ghost{background:transparent;color:var(--ink)}
     .btn.ghost:hover{background:var(--rule)}
     .btn:disabled{opacity:.6;cursor:wait}
@@ -72,6 +73,9 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     .hl{background:linear-gradient(var(--mark),var(--mark)) no-repeat 0 85%/100% .7em;box-decoration-break:clone;-webkit-box-decoration-break:clone;color:var(--ink)}
     .actions{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
     .hero-badge{display:inline-block;font-size:.95rem;color:var(--soft)}
+    .study-visual{margin-top:32px;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+    .study-visual img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}
+    .study-visual figcaption{padding:10px 14px;color:var(--soft);font-size:.9rem;line-height:1.5;border-top:1px solid var(--rule)}
 
     .sheet{background:var(--white);border:2px solid var(--ink);border-radius:4px 18px 4px 4px;box-shadow:10px 10px 0 var(--rule);padding:clamp(18px,3vw,32px)}
     label{display:block;font-weight:700;font-size:.95rem}
@@ -105,8 +109,8 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     .book{flex:0 0 min(180px,45vw);min-height:190px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 14px;background:var(--mark);color:var(--ink);font:inherit;text-align:left;border:0;border-left:8px solid var(--margin);border-radius:3px 10px 10px 3px;box-shadow:4px 4px 0 var(--rule);scroll-snap-align:start;overflow-wrap:anywhere;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease}
     .book:hover{transform:translateY(-4px);box-shadow:6px 8px 0 var(--rule)}
     .book[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:3px}
-    .book:nth-child(3n+2){background:#142450;border-left-color:#5b8cff}
-    .book:nth-child(3n){background:#0d1425;border-left-color:#b4c0dc}
+    .book:nth-child(3n+2){background:var(--mark);border-left-color:var(--margin)}
+    .book:nth-child(3n){background:var(--paper);border-left-color:var(--soft)}
     .book-title{font:700 1.05rem/1.3 var(--display)}
     .book-author{font-size:.9rem;color:var(--soft);line-height:1.4}
     .book-action{font-size:.85rem;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
@@ -127,7 +131,7 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
 
     .plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:stretch;max-width:900px}
     .plan{border:2px solid var(--rule);border-radius:12px;padding:24px;background:var(--white);display:flex;flex-direction:column;gap:12px}
-    .plan.pay{border-color:var(--margin);background:#142450}
+    .plan.pay{border-color:var(--margin);background:var(--mark)}
     .plan .price{font:800 2.4rem/1.1 var(--display)}
     .plan p{flex:1}
     .plan .btn{text-align:center}
@@ -138,7 +142,7 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     footer div{display:flex;gap:20px;flex-wrap:wrap}
 
     @media (max-width:900px){.hero-wrap,.steps,.plans{grid-template-columns:minmax(0,1fr)}}
-    @media (max-width:560px){:root{--gutter:28px}.row{grid-template-columns:1fr}.ask{flex-direction:column;align-items:stretch}.tier-card{grid-template-columns:1fr;gap:4px}nav .hide{display:none}}
+    @media (max-width:560px){:root{--gutter:28px}.row{grid-template-columns:1fr}.ask{flex-direction:column;align-items:stretch}.tier-card{grid-template-columns:1fr;gap:4px}header nav{display:none}}
     @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.source mark{animation:none}.book{transition:none}.book:hover{transform:none}}
   </style>
 </head>
@@ -173,6 +177,10 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
           <?php endif; ?>
         </div>
         <span class="hero-badge">Free to create an account. No payment needed to start.</span>
+        <figure class="study-visual">
+          <img src="/img/study-workspace.webp" alt="An open science textbook with a leaf diagram and a passage underlined in blue." width="1248" height="832" loading="lazy" decoding="async">
+          <figcaption>Find the passage. Understand the idea. Keep moving.</figcaption>
+        </figure>
       </div>
 
       <div class="sheet" id="playground">
@@ -267,7 +275,7 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     <section class="wrap" id="plans">
       <h2>Start free. Pay with Telebirr.</h2>
       <div class="plans">
-        <div class="plan"><h3>Free account</h3><div class="price">0 Birr</div><p>1,000 answer credits to start, about 750 words of answers.</p><p class="note"><strong>Here&apos;s the catch:</strong> 1,000 credits is a starting amount, not a daily one.</p><a href="/signup" class="btn ghost">Create free account</a></div>
+        <div class="plan"><h3>Free account</h3><div class="price">0 Birr</div><p>1,000 answer credits to start.</p><p class="note"><strong>Here&apos;s the catch:</strong> 1,000 credits is a starting amount, not a daily one.</p><a href="/signup" class="btn ghost">Create free account</a></div>
         <div class="plan pay"><h3>Premium</h3><div class="price">100 Birr</div><p>One week of Premium and 10,000 answer credits.</p><a href="/app" class="btn">Upgrade in the app</a></div>
       </div>
       <p class="note">To upgrade, sign in, send the payment with Telebirr, then enter your transaction number or upload the receipt. AI can make mistakes, so check important answers in your book.</p>
@@ -276,7 +284,7 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     <section class="wrap" id="faq">
       <h2>Questions, answered</h2>
       <div class="faq-list">
-        <details><summary>Is it free?</summary><p>Yes. A free account starts with 1,000 answer credits, about 750 words of answers.</p></details>
+        <details><summary>Is it free?</summary><p>Yes. A free account starts with 1,000 answer credits. Credits are used as you get answers.</p></details>
         <details><summary>Which books can I use?</summary><p>The ones on the book shelf.</p></details>
         <details><summary>Can it be wrong?</summary><p>Yes. Check the passages shown with the answer, and your textbook.</p></details>
         <details><summary>How do I pay?</summary><p>Premium is 100 Birr for one week and 10,000 answer credits. Sign in, pay with Telebirr, then enter the transaction number or upload the receipt.</p></details>
@@ -507,6 +515,6 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     });
   })();
   </script>
-  <script src="/js/tracker.js"></script>
+  <script src="/js/tracker.js?v=2"></script>
 </body>
 </html>
