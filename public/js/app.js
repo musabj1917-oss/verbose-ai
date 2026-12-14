@@ -1303,12 +1303,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     window.app3DBackground?.setState('searching');
 
+    let fullAnswer = null;
+    let finalProvider = 'Verbose AI';
+    let finalCitations = [];
+    let toolCalls = [];
+    let usedSse = false;
+
     try {
       // Gather previous conversation context (up to last 10 turns, excluding current prompt)
       const pastMessages = session.messages.slice(0, -1);
       const history = pastMessages.slice(-10).map(m => {
         let content = m.content || '';
-        content = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        content = content.replace(/```[\s\S]*?<\/think>/gi, '').trim();
         return {
           role: m.role === 'ai' ? 'assistant' : m.role,
           content: content
@@ -1321,7 +1327,8 @@ document.addEventListener('DOMContentLoaded', () => {
         image: image || null,
         mode: 'ask',
         history: history,
-        tier: state.selectedTier || 'medium'
+        tier: state.selectedTier || 'medium',
+        stream: true
       };
 
       const res = await fetch('/api.php?action=query', {
@@ -1330,9 +1337,48 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify(payload)
       });
 
-      const data = await res.json();
+      // --- Diagnostics: validate the HTTP response before parsing JSON ---
+      const contentType = res.headers.get('content-type') || '';
+      const isSse = contentType.includes('text/event-stream');
+      const isJson = contentType.includes('application/json');
 
-      if (data.quota_exceeded) {
+      if (!res.ok) {
+        let bodyText = '';
+        try { bodyText = await res.text(); } catch (e) {}
+        let parsed = null;
+        try { parsed = JSON.parse(bodyText); } catch (e) {}
+
+        if (res.status === 504 || res.status === 502 || res.status === 503) {
+          aiBubble.textContent = 'The request timed out. Please try again with a shorter query.';
+        } else if (res.status >= 500) {
+          aiBubble.textContent = 'Verbose AI server error. Please try again.';
+        } else {
+          aiBubble.textContent = (parsed && parsed.error) || 'Request failed.';
+        }
+        console.error('[chat] HTTP error', res.status, bodyText);
+        inlineOrb?.destroy();
+        contemplationBadge.style.display = 'none';
+        window.VerboseMascot?.onErrorOrReset();
+        return;
+      }
+
+      let data;
+      if (isSse) {
+        usedSse = true;
+        data = await readSseStream(res, aiBubble);
+      } else if (isJson) {
+        data = await res.json();
+      } else {
+        const bodyText = await res.text();
+        console.error('[chat] Invalid response (non-JSON):', bodyText);
+        aiBubble.textContent = 'Invalid response from server.';
+        inlineOrb?.destroy();
+        contemplationBadge.style.display = 'none';
+        window.VerboseMascot?.onErrorOrReset();
+        return;
+      }
+
+      if (data?.quota_exceeded) {
         inlineOrb?.destroy();
         contemplationBadge.style.display = 'none';
         aiBubble.innerHTML = `
@@ -1353,10 +1399,10 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      const fullAnswer = data.answer || 'No answer generated.';
-      const finalProvider = data.provider || 'Verbose AI';
-      const finalCitations = data.citations || [];
-      const toolCalls = data.tool_calls || [];
+      fullAnswer = data.answer || 'No answer generated.';
+      finalProvider = data.provider || 'Verbose AI';
+      finalCitations = data.citations || [];
+      toolCalls = data.tool_calls || [];
 
       // Update quota status in UI if returned
       if (data.quota) {
@@ -1367,111 +1413,128 @@ document.addEventListener('DOMContentLoaded', () => {
       // Update 3D background to grounding state if citations exist, then weaving
       window.app3DBackground?.setState(finalCitations.length > 0 ? 'grounding' : 'weaving');
 
-      // Transition thinking orb to breathing & hide contemplation badge
-      inlineOrb?.setState('breathing');
-      contemplationBadge.style.display = 'none';
+      // --- Rendering (separate try/catch so a rendering bug never shows a connection error) ---
+      if (fullAnswer !== null) {
+        try {
+          // Render autonomous tool execution accordions if any tools were called
+          if (toolCalls && toolCalls.length > 0) {
+            const tcContainer = createToolCallsContainer(toolCalls);
+            if (tcContainer) aiRow.insertBefore(tcContainer, aiBubble);
 
-      // Render autonomous tool execution accordions if any tools were called
-      if (toolCalls && toolCalls.length > 0) {
-        const tcContainer = createToolCallsContainer(toolCalls);
-        if (tcContainer) aiRow.insertBefore(tcContainer, aiBubble);
-
-        if (window.VerboseTracker) {
-          toolCalls.forEach(tc => {
-            window.VerboseTracker.track('tool_used', {
-              tool: tc.tool || 'unknown',
-              success: !tc.error
-            });
-            if (tc.tool === 'create_flashcards') {
-              window.VerboseTracker.track('flashcards_created', {
-                book_id: state.selectedBook ? state.selectedBook.id : null,
-                count: Array.isArray(tc.result?.flashcards) ? tc.result.flashcards.length : 0
+            if (window.VerboseTracker) {
+              toolCalls.forEach(tc => {
+                window.VerboseTracker.track('tool_used', {
+                  tool: tc.tool || 'unknown',
+                  success: !tc.error
+                });
+                if (tc.tool === 'create_flashcards') {
+                  window.VerboseTracker.track('flashcards_created', {
+                    book_id: state.selectedBook ? state.selectedBook.id : null,
+                    count: Array.isArray(tc.result?.flashcards) ? tc.result.flashcards.length : 0
+                  });
+                } else if (tc.tool === 'create_test') {
+                  window.VerboseTracker.track('quiz_created', {
+                    book_id: state.selectedBook ? state.selectedBook.id : null,
+                    count: Array.isArray(tc.result?.questions) ? tc.result.questions.length : 0
+                  });
+                }
               });
-            } else if (tc.tool === 'create_test') {
-              window.VerboseTracker.track('quiz_created', {
-                book_id: state.selectedBook ? state.selectedBook.id : null,
-                count: Array.isArray(tc.result?.questions) ? tc.result.questions.length : 0
-              });
-            }
-          });
-        }
-      }
-
-      // Write out the complete response line-by-line like ChatGPT and Claude
-      window.app3DBackground?.setState('weaving');
-      await streamLineByLine(aiBubble, fullAnswer);
-
-      // Finalize message display without cursor
-      aiBubble.innerHTML = formatMarkdown(fullAnswer);
-      window.SFX?.playReplyChime();
-      window.VerboseMascot?.onComplete(aiBubble);
-
-      // Render interactive study artifacts (flashcards, tests) directly in the message flow
-      if (toolCalls && toolCalls.length > 0) {
-        toolCalls.forEach(tc => {
-          if (tc.success !== false) {
-            let res = tc.result;
-            if (typeof res === 'string') {
-              try { res = JSON.parse(res); } catch (e) {}
-            }
-            if (tc.tool === 'create_flashcards' && res && (res.flashcards || res.type === 'flashcards' || Array.isArray(res))) {
-              if (!aiRow.querySelector('.flashcard-deck-artifact')) {
-                const deckWrapper = document.createElement('div');
-                deckWrapper.className = 'interactive-tool-artifact';
-                deckWrapper.style.marginTop = '12px';
-                deckWrapper.innerHTML = renderFlashcardDeck(res);
-                aiRow.appendChild(deckWrapper);
-              }
-            } else if (tc.tool === 'create_test' && res && (res.questions || Array.isArray(res))) {
-              if (!aiRow.querySelector('.test-sheet-artifact')) {
-                const testWrapper = document.createElement('div');
-                testWrapper.className = 'interactive-tool-artifact';
-                testWrapper.style.marginTop = '12px';
-                testWrapper.innerHTML = renderTestSheet(res);
-                aiRow.appendChild(testWrapper);
-              }
             }
           }
-        });
+
+          // Write out the complete response line-by-line like ChatGPT and Claude
+          window.app3DBackground?.setState('weaving');
+          if (usedSse) {
+            // Tokens were already streamed into the bubble; just format the final answer
+            aiBubble.innerHTML = formatMarkdown(fullAnswer);
+          } else {
+            await streamLineByLine(aiBubble, fullAnswer);
+            aiBubble.innerHTML = formatMarkdown(fullAnswer);
+          }
+          window.SFX?.playReplyChime();
+          window.VerboseMascot?.onComplete(aiBubble);
+
+          // Render interactive study artifacts (flashcards, tests) directly in the message flow
+          if (toolCalls && toolCalls.length > 0) {
+            toolCalls.forEach(tc => {
+              if (tc.success !== false) {
+                let res = tc.result;
+                if (typeof res === 'string') {
+                  try { res = JSON.parse(res); } catch (e) {}
+                }
+                if (tc.tool === 'create_flashcards' && res && (res.flashcards || res.type === 'flashcards' || Array.isArray(res))) {
+                  if (!aiRow.querySelector('.flashcard-deck-artifact')) {
+                    const deckWrapper = document.createElement('div');
+                    deckWrapper.className = 'interactive-tool-artifact';
+                    deckWrapper.style.marginTop = '12px';
+                    deckWrapper.innerHTML = renderFlashcardDeck(res);
+                    aiRow.appendChild(deckWrapper);
+                  }
+                } else if (tc.tool === 'create_test' && res && (res.questions || Array.isArray(res))) {
+                  if (!aiRow.querySelector('.test-sheet-artifact')) {
+                    const testWrapper = document.createElement('div');
+                    testWrapper.className = 'interactive-tool-artifact';
+                    testWrapper.style.marginTop = '12px';
+                    testWrapper.innerHTML = renderTestSheet(res);
+                    aiRow.appendChild(testWrapper);
+                  }
+                }
+              }
+            });
+          }
+
+          // Action bar: Copy | Like | Dislike (replaces provider model badge header)
+          {
+            const bar = buildActionBar(fullAnswer, finalProvider);
+            aiRow.appendChild(bar);
+          }
+
+          if (finalCitations && finalCitations.length > 0) {
+            const tray = createSourcesTray(finalCitations);
+            if (tray) aiRow.appendChild(tray);
+          }
+
+          session.messages.push({
+            role: 'ai',
+            content: fullAnswer,
+            citations: finalCitations,
+            provider: finalProvider,
+            tool_calls: toolCalls
+          });
+          saveSessions();
+        } catch (renderErr) {
+          console.error('[chat] render failed:', renderErr);
+          if (fullAnswer) {
+            aiBubble.textContent = fullAnswer;
+          }
+          window.VerboseMascot?.onComplete(aiBubble);
+        }
       }
-
-      // Action bar: Copy | Like | Dislike (replaces provider model badge header)
-      {
-        const bar = buildActionBar(fullAnswer, finalProvider);
-        aiRow.appendChild(bar);
-      }
-
-      if (finalCitations && finalCitations.length > 0) {
-        const tray = createSourcesTray(finalCitations);
-        if (tray) aiRow.appendChild(tray);
-      }
-
-      session.messages.push({
-        role: 'ai',
-        content: fullAnswer,
-        citations: finalCitations,
-        provider: finalProvider,
-        tool_calls: toolCalls
-      });
-      saveSessions();
-
     } catch (err) {
-      if (window.VerboseTracker) {
-        window.VerboseTracker.track('error', {
-          component: 'chat_query',
-          error_code: 'CLIENT_QUERY_FAILED'
-        });
-      }
+      // Network / fetch / JSON parse errors
+      console.error('[chat] query failed:', err);
       inlineOrb?.destroy();
       contemplationBadge.style.display = 'none';
-      aiBubble.textContent = 'Error contacting Verbose AI server. Please verify your connection.';
+      const msg = String(err.message || err);
+      const isNetworkFailure = /failed to fetch|network|connection/i.test(msg);
+      if (isNetworkFailure) {
+        aiBubble.textContent = 'Error contacting Verbose AI server. Please verify your connection.';
+      } else if (/timeout|504/i.test(msg)) {
+        aiBubble.textContent = 'The request timed out. Please try again with a shorter query.';
+      } else if (/504|502|503|server error/i.test(msg)) {
+        aiBubble.textContent = 'Verbose AI server error. Please try again.';
+      } else {
+        aiBubble.textContent = 'Unexpected error: ' + (err.message || 'Unknown error');
+      }
       window.VerboseMascot?.onErrorOrReset();
+      return;
     } finally {
       window.app3DBackground?.setState('idle');
       state.isGenerating = false;
       updateSendButtonState();
       scrollCanvasToBottom();
     }
+
   }
 
   // 9. UI Rendering Helpers
@@ -1702,6 +1765,72 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function scrollCanvasToBottom() {
     chatCanvas.scrollTop = chatCanvas.scrollHeight;
+  }
+
+  // Read a text/event-stream response, appending tokens to the bubble as they arrive.
+  // Returns the final "done" event payload (or {answer} if none was sent).
+  async function readSseStream(res, bubble) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let fullAnswer = '';
+    let doneData = null;
+
+    bubble.textContent = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      // Process complete SSE events (separated by blank lines)
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop(); // keep trailing incomplete data in buffer
+
+      for (const part of parts) {
+        const lines = part.split('\n');
+        let eventData = null;
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            eventData = line.slice(6);
+          }
+        }
+        if (eventData === null) continue;
+        let parsed;
+        try { parsed = JSON.parse(eventData); } catch (e) { continue; }
+        if (parsed && parsed.token) {
+          fullAnswer += parsed.token;
+          bubble.textContent = fullAnswer;
+          scrollCanvasToBottom();
+        }
+        if (parsed && parsed.done === true) {
+          doneData = parsed;
+        }
+      }
+    }
+
+    // Flush any remaining buffered event
+    if (buffer.trim()) {
+      const lines = buffer.split('\n');
+      let eventData = null;
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          eventData = line.slice(6);
+        }
+      }
+      if (eventData) {
+        try {
+          const parsed = JSON.parse(eventData);
+          if (parsed && parsed.token) {
+            fullAnswer += parsed.token;
+            bubble.textContent = fullAnswer;
+          }
+          if (parsed && parsed.done === true) doneData = parsed;
+        } catch (e) {}
+      }
+    }
+
+    return doneData || { answer: fullAnswer };
   }
 
   // Progressive line-by-line typewriter streaming like ChatGPT & Claude
