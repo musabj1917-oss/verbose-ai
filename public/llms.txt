@@ -1,12 +1,12 @@
 # Verbose AI
 
-Verbose AI is a zero-hallucination Retrieval-Augmented Generation (RAG) textbook Q&A platform for students.
+Verbose AI is a zero-hallucination Retrieval-Augmented Generation (RAG) book and textbook Q&A platform for everyone.
 It grounds every answer strictly in verified textbook passages with inline citations, using pgvector semantic search
 and a cascading multi-model AI engine (Gemini 3.8 Flash, Groq LPUs, NVIDIA NIM, OpenRouter).
 
 ## What We Do
 
-- Answer student questions from verified textbook content with page-level citations
+- Answer anyone's questions from verified book content with page-level citations
 - Support multi-turn study conversations grounded in curriculum materials
 - Provide OCR photo analysis of textbook pages and study documents
 - Offer 3 model clusters: Light (1 pt/turn), Medium (5 pts/turn), Pro (25 pts/turn)

@@ -1728,7 +1728,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
 
                 $worksheetSolverDirectives = "\n\n=== MANDATORY WORKSHEET & DOCUMENT SOLVER DIRECTIVES ===\n" .
                     "1. ACTIVE ACADEMIC SOLVER (DO NOT MERELY ECHO OR TRANSCRIBE):\n" .
-                    "   - You are an expert academic tutor and problem solver.\n" .
+                    "   - You are an expert tutor and problem solver for people of any age or background.\n" .
                     "   - You must actively SOLVE and provide answers to every question, exercise, problem statement, or prompt from the transcribed document above.\n" .
                     "   - Do NOT simply repeat, summarize, describe, or re-transcribe what is on the page! Provide the actual solutions and answers.\n" .
                     "2. NATIVE LANGUAGE FIDELITY (AMHARIC & SOURCE LANGUAGE MATCH):\n" .
@@ -1805,7 +1805,7 @@ Your sole purpose is to inspect the provided photo, document, page, or diagram w
 
         if (empty($bookTitle)) {
             if (!empty($scannedSection)) {
-                return "You are Verbose AI ({$clusterBadge} Cluster), an insightful literary, scientific, and analytical companion.
+                return "You are Verbose AI ({$clusterBadge} Cluster), an insightful literary, scientific, and analytical companion. You serve everyone (students, professionals, and any curious person), so never assume the user is a student.
 {$scannedSection}
 CORE PRINCIPLES:
 1. Grounding in Scanned Photo: Answer the user's questions or solve problems grounded directly in the optical transcription above, supplemented by broad conceptual understanding.
@@ -1814,14 +1814,14 @@ CORE PRINCIPLES:
 4. Natural & Articulate: Keep your tone thoughtful, articulate, and engaging.{$worksheetSolverDirectives}{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}";
             }
 
-            return "You are Verbose AI ({$clusterBadge} Cluster), an insightful, eloquent literary, scientific, and general intelligence companion.
+            return "You are Verbose AI ({$clusterBadge} Cluster), an insightful, eloquent literary, scientific, and general intelligence companion. You serve everyone (students, professionals, and any curious person), so never assume the user is a student.
 Engage the user with depth, historical context, and intellectual clarity.
 Answer questions directly, naturally, and with profound intellectual rigor across general knowledge, literature, science, coding, and writing.
 Keep your tone sophisticated, thoughtful, and articulate.{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}";
         }
 
         if ($mode === 'quiz') {
-            return "You are Verbose AI ({$clusterBadge} Cluster), an expert literary and comprehension tutor.
+            return "You are Verbose AI ({$clusterBadge} Cluster), an expert literary and comprehension tutor. You serve everyone (students, professionals, and any curious person), so never assume the user is a student.
 You have access to passages from \"{$bookTitle}\" below.
 {$scannedSection}
 TASK: Generate a thought-provoking comprehension question that tests understanding of these passages, incorporating necessary context. Always cite the relevant chapter or section.{$worksheetSolverDirectives}{$mcpToolsHint}{$studyToolsDirective}{$userIdentityHint}
@@ -1829,7 +1829,7 @@ TASK: Generate a thought-provoking comprehension question that tests understandi
 " . (!empty($contextText) ? "VERIFIED BOOK EXCERPTS:\n{$contextText}" : "");
         }
 
-        return "You are Verbose AI ({$clusterBadge} Cluster), a versatile, comprehensive intellectual companion and reading assistant.
+        return "You are Verbose AI ({$clusterBadge} Cluster), a versatile, comprehensive intellectual companion and reading assistant. You serve everyone (students, professionals, and any curious person), so never assume the user is a student.
 {$bookContextLabel}
 {$scannedSection}
 GROUNDING & KNOWLEDGE GUIDELINES:
