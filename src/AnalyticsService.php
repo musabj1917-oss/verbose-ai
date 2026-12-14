@@ -32,13 +32,13 @@ class AnalyticsService {
     /**
      * Ingest a batch of client analytics events
      */
-    public static function trackEvents(string $vid, ?int $userId, array $events): array {
+    public static function trackEvents(?string $vid, ?int $userId, array $events): array {
         $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
         if (self::isBot($ua)) {
             return ['success' => true, 'ignored' => 'bot'];
         }
 
-        $cleanVid = preg_replace('/[^a-zA-Z0-9_-]/', '', trim($vid));
+        $cleanVid = preg_replace('/[^a-zA-Z0-9_-]/', '', trim($vid ?? ''));
         if (empty($cleanVid) || strlen($cleanVid) > 64) {
             return ['success' => false, 'error' => 'Invalid visitor ID'];
         }

@@ -6,11 +6,7 @@ require_once __DIR__ . '/MCPOAuthClient.php';
  * grounded literary Q&A, and vector backfilling via JSON-RPC 2.0.
  */
 
-require_once __DIR__ . '/Database.php';
-require_once __DIR__ . '/BookService.php';
-require_once __DIR__ . '/Embedder.php';
-require_once __DIR__ . '/AIService.php';
-require_once __DIR__ . '/Config.php';
+require_once __DIR__ . '/AuthService.php';
 
 class MCPService {
     private $bookService;
@@ -1780,11 +1776,13 @@ class MCPService {
     private function sendViaGmail(string $to, string $subject, string $body): array {
         require_once __DIR__ . '/Database.php';
         require_once __DIR__ . '/MCPConnectorService.php';
+        require_once __DIR__ . '/AuthService.php';
 
         $token = null;
         $matchedConnector = null;
         try {
-            $connectors = MCPConnectorService::listConnectors(null);
+            $userId = AuthService::getCurrentUserId();
+            $connectors = MCPConnectorService::listConnectors($userId);
             foreach ($connectors as $c) {
                 if (empty($c['has_token'])) continue;
                 if (stripos((string)($c['server_url'] ?? ''), 'google') === false) continue;
@@ -1926,7 +1924,7 @@ class MCPService {
     /**
      * List all custom user-configured MCP servers from Postgres
      */
-    public function listServers(bool $includeTokens = false): array {
+    public function listServers(bool $includeTokens = false, ?int $userId = null): array {
         $pdo = Database::getConnection();
         if (!$pdo) return [];
 
@@ -1940,7 +1938,7 @@ class MCPService {
                 $r['tools_count'] = is_array($r['cached_tools']) ? count($r['cached_tools']) : 0;
                 $r['has_oauth_token'] = !empty($r['oauth_access_token']);
                 $r['oauth_authenticated'] = !empty($r['oauth_email']) && !empty($r['oauth_access_token']);
-                
+
                 if (!$includeTokens) {
                     unset($r['oauth_access_token'], $r['oauth_refresh_token']);
                 }
@@ -2273,7 +2271,7 @@ class MCPService {
      * Aggregate all active tools (Verbose AI internal tools + active custom server tools + MCP connectors).
      * If the combined list is large (> 20), selects the top ~20 relevant tools for the model.
      */
-    public function getAllActiveTools(?string $queryContext = null): array {
+    public function getAllActiveTools(?string $queryContext = null, ?int $userId = null): array {
         $internal = [];
         foreach ($this->getToolDefinitions() as $t) {
             $t['source'] = 'internal';
@@ -2284,7 +2282,7 @@ class MCPService {
         $external = [];
 
         // 2. Active custom external MCP servers
-        $servers = $this->listServers(true);
+        $servers = $this->listServers(true, $userId ?? AuthService::getCurrentUserId());
         foreach ($servers as $s) {
             if (empty($s['is_active'])) continue;
             $tools = is_array($s['cached_tools']) ? $s['cached_tools'] : [];
@@ -2304,7 +2302,7 @@ class MCPService {
         // 3. Active MCP OAuth 2.1 Connectors
         try {
             require_once __DIR__ . '/MCPConnectorService.php';
-            $connectors = MCPConnectorService::listConnectors();
+            $connectors = MCPConnectorService::listConnectors(AuthService::getCurrentUserId());
             foreach ($connectors as $conn) {
                 if ($conn['status'] !== 'connected' && ($conn['auth_type'] ?? '') !== 'none') {
                     continue;
@@ -2407,7 +2405,7 @@ class MCPService {
 
         $findToolInExternal = function() use ($toolName, $args, $start) {
             // Check active custom external servers
-            $servers = $this->listServers(true);
+            $servers = $this->listServers(true, null);
             foreach ($servers as $s) {
                 if (empty($s['is_active'])) continue;
                 $tools = is_array($s['cached_tools']) ? $s['cached_tools'] : [];
@@ -2440,7 +2438,7 @@ class MCPService {
             // Check active MCP OAuth 2.1 connectors
             try {
                 require_once __DIR__ . '/MCPConnectorService.php';
-                $connectors = MCPConnectorService::listConnectors();
+$connectors = MCPConnectorService::listConnectors(AuthService::getCurrentUserId());
                 foreach ($connectors as $conn) {
                     if ($conn['status'] !== 'connected' && ($conn['auth_type'] ?? '') !== 'none') continue;
                     $tools = is_array($conn['cached_tools']) ? $conn['cached_tools'] : [];
@@ -2489,7 +2487,7 @@ class MCPService {
         // Retry after refreshing connector caches (Task 2: retry after refresh when tool unknown)
         try {
             require_once __DIR__ . '/MCPConnectorService.php';
-            $connectors = MCPConnectorService::listConnectors();
+            $connectors = MCPConnectorService::listConnectors(AuthService::getCurrentUserId());
             foreach ($connectors as $c) {
                 MCPConnectorService::refreshConnectorTools(intval($c['id']));
             }

@@ -1363,9 +1363,14 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       let data;
+      const dismissContemplation = () => {
+        inlineOrb?.destroy();
+        inlineOrb = null;
+        contemplationBadge.style.display = 'none';
+      };
       if (isSse) {
         usedSse = true;
-        data = await readSseStream(res, aiBubble);
+        data = await readSseStream(res, aiBubble, dismissContemplation);
       } else if (isJson) {
         data = await res.json();
       } else {
@@ -1416,6 +1421,8 @@ document.addEventListener('DOMContentLoaded', () => {
       // --- Rendering (separate try/catch so a rendering bug never shows a connection error) ---
       if (fullAnswer !== null) {
         try {
+          dismissContemplation();
+
           // Render autonomous tool execution accordions if any tools were called
           if (toolCalls && toolCalls.length > 0) {
             const tcContainer = createToolCallsContainer(toolCalls);
@@ -1769,12 +1776,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Read a text/event-stream response, appending tokens to the bubble as they arrive.
   // Returns the final "done" event payload (or {answer} if none was sent).
-  async function readSseStream(res, bubble) {
+  async function readSseStream(res, bubble, onFirstToken) {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
     let fullAnswer = '';
     let doneData = null;
+    let notifiedFirstToken = false;
+    const notifyFirstToken = () => {
+      if (notifiedFirstToken) return;
+      notifiedFirstToken = true;
+      try { onFirstToken?.(); } catch (e) {}
+    };
 
     bubble.textContent = '';
 
@@ -1799,6 +1812,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let parsed;
         try { parsed = JSON.parse(eventData); } catch (e) { continue; }
         if (parsed && parsed.token) {
+          notifyFirstToken();
           fullAnswer += parsed.token;
           bubble.textContent = fullAnswer;
           scrollCanvasToBottom();
@@ -1822,6 +1836,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
           const parsed = JSON.parse(eventData);
           if (parsed && parsed.token) {
+            notifyFirstToken();
             fullAnswer += parsed.token;
             bubble.textContent = fullAnswer;
           }
