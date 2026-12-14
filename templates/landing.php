@@ -38,7 +38,6 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/mascot.css">
   <script type="application/ld+json">
   {"@context":"https://schema.org","@type":"WebApplication","name":"Verbose AI","applicationCategory":"EducationalApplication","operatingSystem":"Web","url":"https://verboseai.vercel.app/","description":"Ask your textbook a question and see the passages behind the answer.","offers":{"@type":"Offer","price":"0","priceCurrency":"ETB"}}
   </script>
@@ -94,19 +93,23 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     .source mark{animation:sweep .9s ease-out both;background:linear-gradient(var(--mark),var(--mark)) no-repeat 0 80%/100% .75em;color:inherit}
     @keyframes sweep{from{background-size:0 .75em}}
     #answer-panel{display:none}
-    .demo-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}
+    .demo-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px}
     .demo-tools .who{font-size:.9rem;color:var(--margin);font-weight:700}
+    .demo-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
     .demo-toggle{font:700 .9rem var(--body);color:var(--ink);background:transparent;border:1px solid var(--rule);border-radius:8px;padding:6px 12px;cursor:pointer}
-    .demo-toggle:hover{background:var(--rule)}
-    .demo-query{font-weight:700;min-height:32px;overflow-wrap:anywhere}
+    .demo-toggle:hover,.demo-toggle[aria-pressed="true"]{background:var(--rule)}
+    .demo-toggle:active{transform:translateY(1px)}
     .demo-status{min-height:32px;color:var(--soft);font-size:.95rem}
     .demo-answer{margin-top:8px}
     .shelf{display:flex;align-items:stretch;gap:14px;overflow-x:auto;padding:4px 4px 16px;scroll-snap-type:x mandatory}
-    .book{flex:0 0 min(180px,45vw);min-height:180px;display:flex;flex-direction:column;justify-content:space-between;padding:18px 14px;background:var(--mark);border-left:8px solid var(--margin);border-radius:3px 10px 10px 3px;box-shadow:4px 4px 0 var(--rule);scroll-snap-align:start;overflow-wrap:anywhere}
+    .book{flex:0 0 min(180px,45vw);min-height:190px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 14px;background:var(--mark);color:var(--ink);font:inherit;text-align:left;border:0;border-left:8px solid var(--margin);border-radius:3px 10px 10px 3px;box-shadow:4px 4px 0 var(--rule);scroll-snap-align:start;overflow-wrap:anywhere;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease}
+    .book:hover{transform:translateY(-4px);box-shadow:6px 8px 0 var(--rule)}
+    .book[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:3px}
     .book:nth-child(3n+2){background:#142450;border-left-color:#5b8cff}
     .book:nth-child(3n){background:#0d1425;border-left-color:#b4c0dc}
-    .book h3{font-size:1.05rem;line-height:1.25;margin:0}
-    .book p{font-size:.9rem;color:var(--soft);line-height:1.4;margin-top:12px}
+    .book-title{font:700 1.05rem/1.3 var(--display)}
+    .book-author{font-size:.9rem;color:var(--soft);line-height:1.4}
+    .book-action{font-size:.85rem;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
     .faq-list{max-width:900px;border-top:2px solid var(--ink)}
     .faq-list details{border-bottom:1px solid var(--rule);padding:16px 0}
     .faq-list summary{cursor:pointer;font-weight:700;list-style-position:inside}
@@ -134,10 +137,9 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     footer{border-top:2px solid var(--ink);margin-top:64px;padding-top:28px;padding-bottom:110px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px}
     footer div{display:flex;gap:20px;flex-wrap:wrap}
 
-    .verbose-mascot-canvas{filter:grayscale(1)}
     @media (max-width:900px){.hero-wrap,.steps,.plans{grid-template-columns:minmax(0,1fr)}}
     @media (max-width:560px){:root{--gutter:28px}.row{grid-template-columns:1fr}.ask{flex-direction:column;align-items:stretch}.tier-card{grid-template-columns:1fr;gap:4px}nav .hide{display:none}}
-    @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.source mark{animation:none}}
+    @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.source mark{animation:none}.book{transition:none}.book:hover{transform:none}}
   </style>
 </head>
 <body>
@@ -145,7 +147,9 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     <a href="/" class="brand"><span class="logo"><img src="/img/logo.svg" width="30" height="30" alt=""></span>Verbose AI</a>
     <nav aria-label="Main">
       <a class="hide" href="#how">How it works</a>
+      <?php if ($books): ?><a class="hide" href="#bookshelf">Books</a><?php endif; ?>
       <a class="hide" href="#plans">Prices</a>
+      <a class="hide" href="#faq">FAQs</a>
       <?php if ($currentUser): ?>
         <a href="/app" class="btn">Open the app</a>
       <?php else: ?>
@@ -158,16 +162,17 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
   <main>
     <div class="wrap hero-wrap">
       <div>
-        <h1>Ask your textbook. <span class="hl">See where the answer is.</span></h1>
-        <p class="lead">Verbose AI reads your book, answers your question, and shows you the passages it used, so you can check them yourself.</p>
+        <h1>Homework stuck? <span class="hl">Start with your textbook.</span></h1>
+        <p class="lead">Ask about a tricky question, work through the explanation, and check the passage it came from. Built with Grades 1–12 students in mind, and useful for anyone learning from a book.</p>
         <div class="actions">
           <?php if ($currentUser): ?>
             <a href="/app" class="btn">Open the app</a>
           <?php else: ?>
-            <a href="/auth/google" class="btn">Continue with Google</a>
+            <a href="/signup" class="btn">Create free account</a>
+            <a href="/login" class="btn ghost">Sign in</a>
           <?php endif; ?>
         </div>
-        <span class="hero-badge">Free account. No payment needed to start.</span>
+        <span class="hero-badge">Free to create an account. No payment needed to start.</span>
       </div>
 
       <div class="sheet" id="playground">
@@ -202,16 +207,19 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
           </div>
         </form>
 
-        <div class="demo-tools">
+        <div class="demo-tools" id="demo-tools">
           <span class="who">Example</span>
-          <button type="button" class="demo-toggle" id="demo-toggle" aria-pressed="false">Pause example</button>
+          <div class="demo-actions">
+            <button type="button" class="demo-toggle" id="demo-next">Next example</button>
+            <button type="button" class="demo-toggle" id="demo-toggle" aria-pressed="false">Pause example</button>
+            <button type="button" class="demo-toggle sound-toggle" id="sound-toggle" aria-pressed="false">Sound: off</button>
+          </div>
         </div>
         <div class="result" id="example" aria-live="polite" aria-atomic="true">
-          <p class="demo-query" id="demo-query"></p>
           <p class="demo-status" id="demo-status">Example only — no question is sent.</p>
           <div id="demo-result" hidden>
             <p class="demo-answer" id="demo-answer"></p>
-            <p class="source"><strong>Sample textbook passage</strong><mark id="demo-passage"></mark></p>
+            <p class="source"><strong>Illustrative sample passage</strong><mark id="demo-passage"></mark></p>
           </div>
         </div>
 
@@ -228,10 +236,11 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
       <h2 id="bookshelf-title">On the book shelf</h2>
       <div class="shelf">
         <?php foreach ($books as $book): ?>
-          <article class="book">
-            <h3><?= htmlspecialchars($book['title'], ENT_QUOTES, 'UTF-8') ?></h3>
-            <p><?= htmlspecialchars($book['author'] ?? 'Author not listed', ENT_QUOTES, 'UTF-8') ?></p>
-          </article>
+          <button type="button" class="book book-select" data-book-id="<?= htmlspecialchars((string)$book['id'], ENT_QUOTES, 'UTF-8') ?>" aria-pressed="false" aria-label="Ask a question about <?= htmlspecialchars($book['title'], ENT_QUOTES, 'UTF-8') ?>">
+            <span class="book-title"><?= htmlspecialchars($book['title'], ENT_QUOTES, 'UTF-8') ?></span>
+            <span class="book-author"><?= htmlspecialchars($book['author'] ?? 'Author not listed', ENT_QUOTES, 'UTF-8') ?></span>
+            <span class="book-action">Choose this book</span>
+          </button>
         <?php endforeach; ?>
       </div>
     </section>
@@ -248,7 +257,6 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
 
     <section class="wrap">
       <h2>Choose how hard it thinks</h2>
-      <!-- Order matters: mascot.js colours these pro, medium, light -->
       <div class="tiers">
         <div class="tier-card"><h3>Pro</h3><p>For the hard ones: long problems and questions that need careful reasoning.</p></div>
         <div class="tier-card"><h3>Medium</h3><p>The everyday choice for homework and revision.</p></div>
@@ -288,8 +296,27 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
     const $ = id => document.getElementById(id);
     const form = $('playground-form'), input = $('playground-query'), btn = $('btn-query-run');
     const panel = $('answer-panel'), out = $('output-content'), cites = $('output-citations'), who = $('output-provider-badge');
+    const demoNext = $('demo-next');
+    const soundToggle = $('sound-toggle');
+    const bookSelect = $('playground-book');
+    const soundPreference = localStorage.getItem('verbose_sfx');
+
+    if (soundPreference !== 'true') window.SFX?.setEnabled(false);
+
+    function updateSoundToggle() {
+      const enabled = window.SFX?.enabled === true;
+      soundToggle.textContent = enabled ? 'Sound: on' : 'Sound: off';
+      soundToggle.setAttribute('aria-pressed', String(enabled));
+    }
+
+    updateSoundToggle();
+    soundToggle.addEventListener('click', () => {
+      window.SFX?.setEnabled(!window.SFX?.enabled);
+      updateSoundToggle();
+    });
 
     document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+      window.SFX?.playBlip(540, 0.04);
       input.value = c.textContent; input.focus();
     }));
 
@@ -300,8 +327,6 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
       return n;
     }
 
-    const demo = $('example');
-    const demoQuestion = $('demo-query');
     const demoStatus = $('demo-status');
     const demoResult = $('demo-result');
     const demoAnswer = $('demo-answer');
@@ -345,9 +370,19 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
       }, delay);
     }
 
+    function showDemoExample(index) {
+      const example = examples[index];
+      input.value = example.question;
+      demoPassage.textContent = example.passage;
+      demoAnswer.textContent = example.answer;
+      demoResult.hidden = false;
+      demoStatus.textContent = 'Example answer — illustrative sample; no question is sent.';
+    }
+
     function typeDemoQuestion(index, character = 0) {
       const example = examples[index];
       input.value = example.question.slice(0, character);
+      if (character > 0 && character % 8 === 0) window.SFX?.playKeyTick();
       if (character <= example.question.length) {
         scheduleDemo(() => typeDemoQuestion(index, character + 1), 42);
         return;
@@ -358,7 +393,8 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
           demoPassage.textContent = example.passage;
           demoAnswer.textContent = example.answer;
           demoResult.hidden = false;
-          demoStatus.textContent = 'Example answer';
+          demoStatus.textContent = 'Example answer — illustrative sample; no question is sent.';
+          window.SFX?.playBlip(720, 0.05);
           scheduleDemo(() => {
             demoResult.hidden = true;
             demoIndex = (index + 1) % examples.length;
@@ -375,14 +411,32 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
       demoToggle.hidden = true;
     }
 
+    demoNext.addEventListener('click', () => {
+      stopDemo();
+      demoIndex = (demoIndex + 1) % examples.length;
+      showDemoExample(demoIndex);
+      window.SFX?.playBlip(660, 0.05);
+    });
+
+    document.querySelectorAll('.book-select').forEach(bookButton => {
+      const selected = bookButton.dataset.bookId === bookSelect.value;
+      bookButton.setAttribute('aria-pressed', String(selected));
+      bookButton.addEventListener('click', () => {
+        bookSelect.value = bookButton.dataset.bookId;
+        document.querySelectorAll('.book-select').forEach(button => {
+          button.setAttribute('aria-pressed', String(button === bookButton));
+        });
+        input.value = '';
+        input.placeholder = 'Ask a question about this book';
+        stopDemo();
+        $('playground').scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
+        input.focus({ preventScroll: true });
+        window.SFX?.playBlip(740, 0.05);
+      });
+    });
+
     if (reducedMotion) {
-      const example = examples[0];
-      input.value = example.question;
-      demoQuestion.textContent = example.question;
-      demoAnswer.textContent = example.answer;
-      demoPassage.textContent = example.passage;
-      demoResult.hidden = false;
-      demoStatus.textContent = 'Example answer — no question is sent.';
+      showDemoExample(0);
       demoToggle.hidden = true;
     } else {
       typeDemoQuestion(0);
@@ -394,6 +448,7 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
       demoPaused = !demoPaused;
       demoToggle.textContent = demoPaused ? 'Resume example' : 'Pause example';
       demoToggle.setAttribute('aria-pressed', String(demoPaused));
+      window.SFX?.playBlip(demoPaused ? 460 : 620, 0.04);
       if (demoPaused) {
         window.clearTimeout(demoTimer);
         demoTimer = null;
@@ -415,6 +470,7 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
       if (form.dataset.signedIn !== '1') { location.href = '/login'; return; }
       window.SFX?.playSend();
       btn.disabled = true; btn.textContent = 'Asking…';
+      $('demo-tools').style.display = 'none';
       $('example').style.display = 'none';
       panel.style.display = 'block';
       who.textContent = 'Answer'; out.textContent = 'Querying your book…'; cites.textContent = '';
@@ -452,6 +508,5 @@ $desc = 'Ask your textbook a question and see the passages behind the answer. A 
   })();
   </script>
   <script src="/js/tracker.js"></script>
-  <script src="/js/mascot.js"></script>
 </body>
 </html>
