@@ -40,7 +40,7 @@ if ($pdo) {
   <meta property="og:title" content="Verbose AI: ask a book, get the page">
   <meta property="og:description" content="Ask a question about a book in the library and get an answer with the passages it came from. For students, professionals and curious readers.">
   <meta property="og:site_name" content="Verbose AI">
-  <meta property="og:image" content="https://verboseai.vercel.app/img/logo.svg">
+  <meta property="og:image" content="https://verboseai.vercel.app/img/share.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@verboseai">
   <meta name="google-site-verification" content="AbOBYNXisXp63l9nSAxLVfTJmx7gaJjawnQKn7TEd0E">
@@ -694,6 +694,8 @@ body{background:#101826!important;color:#eef1f6}
 .page-art .hl{background:#101826;box-shadow:0 0 0 7px #ffe45c;margin:0 8px}
 .steps{max-width:640px;margin:24px auto;line-height:1.7;display:grid;gap:14px}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ffe45c;outline-offset:3px}
+.page-art .hl{animation:mark .7s ease-out .4s both}.page-art .hl+.hl{animation-delay:1s}@keyframes mark{from{box-shadow:0 0 0 0 transparent;background:#b8c1d1}}
+@media(prefers-reduced-motion:reduce){.page-art .hl{animation:none}}
 @media(max-width:760px){.hero-book{grid-template-columns:1fr;padding:40px 20px}.page-art{display:none}.nav-menu{display:none}.query-row{flex-direction:column}.query-field,.btn-query-run,.book-dropdown,.btn-hero-primary,.btn-nav-solid,.btn-nav-outline,.chip-item{min-height:44px;font-size:16px}}
 </style>
 </head>
