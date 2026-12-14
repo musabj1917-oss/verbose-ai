@@ -1,1079 +1,512 @@
 <?php
 /**
- * Verbose AI — AI Model & Literary Intelligence Landing Page
- * Antigravity Spatial Design with 3D WebGPU Engine (Vercel Labs vgpu)
- * Strictly grounded in real architecture: Neon pgvector, 3-Tier Cascade, Thinking Orbs.
+ * Verbose AI — landing page
  */
-
 require_once __DIR__ . '/../src/AuthService.php';
 require_once __DIR__ . '/../src/Database.php';
 
 $currentUser = AuthService::getCurrentUser();
 $pdo = Database::getConnection();
 $books = [];
-$totalChunks = 0;
-$embeddedChunks = 0;
 
 if ($pdo) {
     try {
-        $stmt = $pdo->query("SELECT id, title, author, chunks_count FROM books WHERE is_active = true ORDER BY id ASC");
+        $stmt = $pdo->query("SELECT id, title, author FROM books WHERE is_active = true ORDER BY id ASC");
         $books = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-        foreach ($books as $b) {
-            $totalChunks += intval($b['chunks_count'] ?? 0);
-        }
-        $cStmt = $pdo->query("SELECT COUNT(*) FROM book_chunks WHERE embedding IS NOT NULL");
-        $embeddedChunks = intval($cStmt->fetchColumn() ?: 0);
     } catch (Exception $e) {}
 }
+$desc = 'Ask your textbook a question and see the passages behind the answer. A study helper for students, with a free account.';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Verbose AI — Zero-Hallucination Literary Intelligence Architecture with Vercel vgpu 3D WebGPU engine, Neon pgvector, and cascading AI waterfall.">
+  <title>Verbose AI: ask your textbook</title>
+  <meta name="description" content="<?= $desc ?>">
   <meta name="strix-verification" content="strix-verify-b73d3c8de782ddebd77ba3d0bc5d1f18">
-  <title>Verbose AI — Zero-Hallucination Literary Intelligence</title>
+  <meta name="google-site-verification" content="AbOBYNXisXp63l9nSAxLVfTJmx7gaJjawnQKn7TEd0E">
   <link rel="canonical" href="https://verboseai.vercel.app/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://verboseai.vercel.app/">
-  <meta property="og:title" content="Verbose AI — Zero-Hallucination Literary Intelligence">
-  <meta property="og:description" content="Zero-hallucination textbook Q&A grounded in verified passages with page-level citations. 3 AI clusters, pgvector semantic search, and OCR photo analysis for students.">
+  <meta property="og:title" content="Verbose AI: ask your textbook">
+  <meta property="og:description" content="<?= $desc ?>">
   <meta property="og:site_name" content="Verbose AI">
   <meta property="og:image" content="https://verboseai.vercel.app/img/logo.svg">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:site" content="@verboseai">
-  <meta name="google-site-verification" content="AbOBYNXisXp63l9nSAxLVfTJmx7gaJjawnQKn7TEd0E">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/svg+xml" href="/img/logo.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css">
-  <link rel="stylesheet" href="/css/mascot.css">
-  <style>
-    :root {
-      --cyan-glow: #00f0ff;
-      --violet-glow: #9d4edd;
-      --emerald-truth: #00ffaa;
-      --amber-accent: #ffd166;
-    }
-
-    html, body {
-      overflow-x: hidden;
-      overflow-y: auto;
-      height: auto;
-      min-height: 100vh;
-      background-color: #030305;
-      color: #f5f5f7;
-      scroll-behavior: smooth;
-    }
-
-    /* Fixed 3D WebGPU Background Canvas */
-    .vgpu-bg-canvas {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100vw;
-      height: 100vh;
-      z-index: 1;
-      pointer-events: none;
-      display: block;
-    }
-
-    .page-wrap {
-      position: relative;
-      width: 100%;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      z-index: 2;
-    }
-
-    /* Glass Navigation */
-    .site-nav {
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 16px 40px;
-      background: rgba(6, 6, 10, 0.72);
-      backdrop-filter: blur(24px) saturate(190%);
-      -webkit-backdrop-filter: blur(24px) saturate(190%);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
-    }
-    .brand-link {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-      color: #fff;
-    }
-    .brand-logo {
-      width: 32px;
-      height: 32px;
-      filter: drop-shadow(0 0 10px rgba(0, 240, 255, 0.5));
-    }
-    .brand-title {
-      font-family: var(--font-serif);
-      font-size: 1.35rem;
-      font-weight: 500;
-      letter-spacing: -0.02em;
-    }
-    .nav-tag {
-      font-family: var(--font-mono);
-      font-size: 0.62rem;
-      background: rgba(0, 240, 255, 0.1);
-      border: 1px solid rgba(0, 240, 255, 0.3);
-      color: var(--cyan-glow);
-      padding: 2px 8px;
-      border-radius: 12px;
-      letter-spacing: 0.05em;
-    }
-    .nav-menu {
-      display: flex;
-      align-items: center;
-      gap: 28px;
-    }
-    .nav-item {
-      color: #9898a4;
-      text-decoration: none;
-      font-size: 0.86rem;
-      font-weight: 500;
-      transition: color 0.15s ease;
-    }
-    .nav-item:hover { color: #fff; }
-    .nav-actions {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .btn-nav-outline {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      color: #fff;
-      padding: 8px 16px;
-      border-radius: var(--radius-sm);
-      font-size: 0.82rem;
-      font-weight: 500;
-      text-decoration: none;
-      transition: all 0.15s ease;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .btn-nav-outline:hover {
-      background: rgba(255, 255, 255, 0.12);
-      border-color: rgba(255, 255, 255, 0.35);
-      transform: translateY(-1px);
-    }
-    .btn-nav-solid {
-      background: #ffffff;
-      color: #000;
-      padding: 8px 18px;
-      border-radius: var(--radius-sm);
-      font-size: 0.82rem;
-      font-weight: 600;
-      text-decoration: none;
-      transition: all 0.15s ease;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      box-shadow: 0 4px 16px rgba(255, 255, 255, 0.2);
-    }
-    .btn-nav-solid:hover {
-      opacity: 0.92;
-      transform: translateY(-1px);
-      box-shadow: 0 6px 20px rgba(255, 255, 255, 0.3);
-    }
-
-    /* Hero Section */
-    .hero-wrap {
-      min-height: 88vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 90px 24px 60px;
-      text-align: center;
-      position: relative;
-    }
-    .hero-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      background: rgba(14, 14, 22, 0.85);
-      backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      padding: 6px 18px;
-      border-radius: 30px;
-      font-family: var(--font-mono);
-      font-size: 0.74rem;
-      color: var(--cyan-glow);
-      margin-bottom: 26px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
-    }
-    .badge-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--cyan-glow);
-      box-shadow: 0 0 10px var(--cyan-glow);
-      animation: pulseDot 2s infinite ease-in-out;
-    }
-    @keyframes pulseDot {
-      0%, 100% { opacity: 0.5; transform: scale(0.9); }
-      50% { opacity: 1; transform: scale(1.15); }
-    }
-    .hero-heading {
-      font-family: var(--font-serif);
-      font-size: clamp(3rem, 7vw, 5.6rem);
-      line-height: 1.05;
-      font-weight: 400;
-      letter-spacing: -0.035em;
-      max-width: 980px;
-      color: #ffffff;
-      margin-bottom: 24px;
-      text-shadow: 0 4px 40px rgba(0, 0, 0, 0.9);
-    }
-    .hero-heading em {
-      font-style: italic;
-      color: var(--cyan-glow);
-      background: linear-gradient(135deg, #00f0ff 0%, #c084fc 50%, #ffd166 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    .hero-desc {
-      font-size: clamp(1.05rem, 2vw, 1.25rem);
-      color: #a8a8b4;
-      max-width: 720px;
-      line-height: 1.65;
-      margin-bottom: 40px;
-      font-weight: 400;
-    }
-    .hero-actions {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      flex-wrap: wrap;
-      justify-content: center;
-      margin-bottom: 50px;
-    }
-    .btn-hero-primary {
-      background: #ffffff;
-      color: #000;
-      padding: 14px 30px;
-      border-radius: var(--radius-sm);
-      font-size: 0.96rem;
-      font-weight: 600;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-      box-shadow: 0 8px 32px rgba(255, 255, 255, 0.25);
-    }
-    .btn-hero-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 12px 40px rgba(255, 255, 255, 0.35);
-    }
-    .btn-hero-google {
-      background: rgba(16, 16, 22, 0.88);
-      backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #fff;
-      padding: 14px 24px;
-      border-radius: var(--radius-sm);
-      font-size: 0.96rem;
-      font-weight: 500;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      transition: all 0.2s ease;
-    }
-    .btn-hero-google:hover {
-      background: rgba(24, 24, 34, 0.95);
-      border-color: rgba(255, 255, 255, 0.35);
-      transform: translateY(-2px);
-    }
-    .btn-hero-link {
-      color: #888894;
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: color 0.15s ease;
-    }
-    .btn-hero-link:hover { color: #fff; }
-
-    /* Model Hardware Spec Ribbon */
-    .specs-strip {
-      display: flex;
-      align-items: center;
-      gap: 28px;
-      flex-wrap: wrap;
-      justify-content: center;
-      padding: 12px 28px;
-      background: rgba(10, 10, 16, 0.7);
-      backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 40px;
-      font-family: var(--font-mono);
-      font-size: 0.74rem;
-      color: #888896;
-    }
-    .spec-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .spec-highlight {
-      color: #fff;
-      font-weight: 600;
-    }
-
-    /* Container for Content Sections */
-    .content-box {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 80px 24px;
-      position: relative;
-    }
-    .section-head {
-      text-align: center;
-      margin-bottom: 54px;
-    }
-    .section-kicker {
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      color: var(--cyan-glow);
-      text-transform: uppercase;
-      letter-spacing: 0.12em;
-      margin-bottom: 12px;
-    }
-    .section-h2 {
-      font-family: var(--font-serif);
-      font-size: clamp(2.2rem, 4.5vw, 3.2rem);
-      font-weight: 400;
-      letter-spacing: -0.025em;
-      color: #fff;
-    }
-    .section-lead {
-      font-size: 1.02rem;
-      color: #9494a2;
-      max-width: 640px;
-      margin: 14px auto 0;
-      line-height: 1.6;
-    }
-
-    /* KPI Cards */
-    .kpi-row {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 20px;
-      margin-bottom: 60px;
-    }
-    .kpi-card {
-      background: rgba(14, 14, 20, 0.75);
-      backdrop-filter: blur(24px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: var(--radius-md);
-      padding: 30px 26px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .kpi-card:hover {
-      border-color: rgba(0, 240, 255, 0.35);
-      transform: translateY(-4px);
-      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.8), 0 0 24px rgba(0, 240, 255, 0.08);
-    }
-    .kpi-number {
-      font-family: var(--font-serif);
-      font-size: 3rem;
-      color: #fff;
-      line-height: 1;
-      font-weight: 400;
-    }
-    .kpi-title {
-      font-family: var(--font-mono);
-      font-size: 0.75rem;
-      color: var(--cyan-glow);
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-    }
-    .kpi-desc {
-      font-size: 0.84rem;
-      color: #8c8c9a;
-      line-height: 1.55;
-    }
-
-    /* Live Interactive Model Playground */
-    .playground-box {
-      background: rgba(12, 12, 18, 0.85);
-      backdrop-filter: blur(32px) saturate(180%);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: var(--radius-lg);
-      padding: 36px;
-      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.95);
-      display: flex;
-      flex-direction: column;
-      gap: 24px;
-    }
-    .playground-toolbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      padding-bottom: 20px;
-    }
-    .book-dropdown {
-      background: #000;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #fff;
-      font-family: var(--font-sans);
-      font-size: 0.86rem;
-      padding: 8px 14px;
-      border-radius: var(--radius-sm);
-      outline: none;
-      min-width: 290px;
-    }
-    .chip-list {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .chip-item {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #afafba;
-      padding: 6px 12px;
-      border-radius: 20px;
-      font-size: 0.75rem;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-    .chip-item:hover {
-      background: rgba(255, 255, 255, 0.12);
-      color: #fff;
-      border-color: rgba(255, 255, 255, 0.3);
-    }
-    .query-row {
-      display: flex;
-      gap: 12px;
-    }
-    .query-field {
-      flex: 1;
-      background: #000;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      color: #fff;
-      padding: 14px 18px;
-      border-radius: var(--radius-sm);
-      font-size: 0.92rem;
-      outline: none;
-      transition: border-color 0.15s ease;
-    }
-    .query-field:focus { border-color: var(--cyan-glow); }
-    .btn-query-run {
-      background: #ffffff;
-      color: #000;
-      border: none;
-      border-radius: var(--radius-sm);
-      padding: 0 24px;
-      font-size: 0.88rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      transition: opacity 0.15s ease;
-    }
-    .btn-query-run:hover { opacity: 0.88; }
-    .btn-query-run:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    /* Playground Output */
-    .answer-panel {
-      display: none;
-      flex-direction: column;
-      gap: 16px;
-      background: rgba(0, 0, 0, 0.65);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: var(--radius-md);
-      padding: 24px;
-      animation: fadeIn 0.3s ease;
-    }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-    .answer-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      padding-bottom: 12px;
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-    }
-    .verified-badge {
-      color: var(--emerald-truth);
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .answer-body {
-      font-family: var(--font-sans);
-      font-size: 0.96rem;
-      line-height: 1.7;
-      color: #e2e2ec;
-    }
-    .sources-list {
-      margin-top: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .source-chunk {
-      background: rgba(255, 255, 255, 0.03);
-      border-left: 2px solid var(--cyan-glow);
-      padding: 10px 14px;
-      font-size: 0.78rem;
-      color: #9aa;
-      font-family: var(--font-mono);
-      line-height: 1.5;
-    }
-
-    /* 3-Tier Waterfall Grid */
-    .tiers-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 28px;
-    }
-    .tier-card {
-      background: rgba(14, 14, 20, 0.75);
-      backdrop-filter: blur(24px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: var(--radius-md);
-      padding: 32px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .tier-card:hover {
-      border-color: rgba(255, 255, 255, 0.3);
-      transform: translateY(-6px);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
-    }
-    .tier-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: var(--radius-sm);
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--cyan-glow);
-    }
-    .tier-title {
-      font-family: var(--font-serif);
-      font-size: 1.45rem;
-      font-weight: 400;
-      color: #fff;
-    }
-    .tier-desc {
-      font-size: 0.88rem;
-      color: #8c8c9a;
-      line-height: 1.6;
-    }
-    .tier-list {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-top: 8px;
-    }
-    .tier-list li {
-      font-family: var(--font-mono);
-      font-size: 0.76rem;
-      color: #b0b0c2;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .tier-list li::before {
-      content: '▹';
-      color: var(--cyan-glow);
-    }
-
-    /* Footer */
-    .page-footer {
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      background: #040407;
-      padding: 48px 40px 36px;
-      position: relative;
-      z-index: 10;
-      display: flex;
-      flex-direction: column;
-      gap: 32px;
-    }
-    .footer-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 20px;
-    }
-    .footer-links {
-      display: flex;
-      gap: 24px;
-      flex-wrap: wrap;
-    }
-    .footer-sub {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      border-top: 1px solid rgba(255, 255, 255, 0.05);
-      padding-top: 24px;
-      font-family: var(--font-mono);
-      font-size: 0.7rem;
-      color: #60606a;
-    }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
   <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "EducationalApplication",
-  "name": "Verbose AI",
-  "applicationCategory": "EducationApplication",
-  "applicationSubCategory": "Reference/Education",
-  "description": "Zero-hallucination textbook Q&A platform for students. Grounds answers in verified textbook passages with page-level citations using pgvector semantic search and cascading AI models.",
-  "url": "https://verboseai.vercel.app/",
-  "image": "https://verboseai.vercel.app/img/logo.svg",
-  "author": {
-    "@type": "Organization",
-    "name": "Verbose AI",
-    "url": "https://verboseai.vercel.app/"
-  },
-  "educationalLevel": ["Grade 8", "Secondary Education"],
-  "learningResourceType": ["Textbook", "Study Guide", "Q&A"],
-  "subjectArea": ["English", "Civics", "Biology", "Physics", "Chemistry", "Mathematics"],
-  "offers": {
-    "@type": "Offer",
-    "price": "0",
-    "priceCurrency": "USD",
-    "availability": "https://schema.org/InStock"
-  },
-  "featureList": [
-    "Zero-hallucination RAG with verified textbook citations",
-    "pgvector 768-dimensional semantic search",
-    "3 AI model clusters: Light, Medium, Pro",
-    "OCR photo analysis of textbook pages",
-    "Inline citation markers mapped to source passages"
-  ],
-  "operatingSystem": "Web",
-  "applicationSuite": "Verbose AI Reader Studio"
-}
-</script>
+  {"@context":"https://schema.org","@type":"WebApplication","name":"Verbose AI","applicationCategory":"EducationalApplication","operatingSystem":"Web","url":"https://verboseai.vercel.app/","description":"Ask your textbook a question and see the passages behind the answer.","offers":{"@type":"Offer","price":"0","priceCurrency":"ETB"}}
+  </script>
+  <style>
+    :root{--paper:#070b16;--ink:#fff;--soft:#b4c0dc;--rule:#223056;--margin:#5b8cff;--mark:#21438f;--white:#0d1425;
+      --display:'Bricolage Grotesque',system-ui,sans-serif;--body:'Atkinson Hyperlegible',system-ui,sans-serif;--line:32px;--gutter:clamp(20px,7vw,104px)}
+    :root{color-scheme:dark}
+    *{box-sizing:border-box;margin:0;padding:0}
+    html{scroll-behavior:smooth}
+    body{background:var(--paper);color:var(--ink);font:1.0625rem/var(--line) var(--body);overflow-x:hidden;position:relative}
+    /* the red margin of an exercise book */
+    body::before{content:"";position:absolute;top:0;bottom:0;left:calc(var(--gutter) - 14px);width:2px;background:var(--margin);opacity:.45;pointer-events:none}
+    a{color:inherit;text-underline-offset:4px}
+    :focus-visible{outline:3px solid var(--margin);outline-offset:3px}
+    h1,h2,h3{font-family:var(--display);line-height:1.08;letter-spacing:-.02em}
+    h1{font-size:clamp(2.6rem,6vw,4.75rem);font-weight:800}
+    h2{font-size:clamp(1.9rem,3.6vw,2.8rem);font-weight:800;margin-bottom:var(--line)}
+    h3{font-size:1.4rem;font-weight:600;margin-bottom:8px}
+    .wrap{padding-left:var(--gutter);padding-right:clamp(20px,5vw,72px);max-width:1360px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:20px;padding-bottom:20px}
+    .brand{display:flex;align-items:center;gap:10px;font:800 1.35rem var(--display);text-decoration:none}
+    .brand span.logo{width:38px;height:38px;border-radius:9px;background:var(--mark);display:grid;place-items:center}
+    nav{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+    .btn{display:inline-block;background:var(--ink);color:var(--white);border:2px solid var(--ink);border-radius:8px;padding:8px 20px;font:700 1rem/28px var(--body);text-decoration:none;cursor:pointer}
+    .btn:hover{background:#cdd9ff;border-color:#cdd9ff}
+    .btn.ghost{background:transparent;color:var(--ink)}
+    .btn.ghost:hover{background:var(--rule)}
+    .btn:disabled{opacity:.6;cursor:wait}
+
+    .hero-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(32px,5vw,72px);align-items:start;padding-top:48px;padding-bottom:96px}
+    .hero-wrap p.lead{font-size:1.25rem;color:var(--soft);max-width:30em;margin:24px 0 var(--line)}
+    .hl{background:linear-gradient(var(--mark),var(--mark)) no-repeat 0 85%/100% .7em;box-decoration-break:clone;-webkit-box-decoration-break:clone;color:var(--ink)}
+    .actions{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+    .hero-badge{display:inline-block;font-size:.95rem;color:var(--soft)}
+
+    .sheet{background:var(--white);border:2px solid var(--ink);border-radius:4px 18px 4px 4px;box-shadow:10px 10px 0 var(--rule);padding:clamp(18px,3vw,32px)}
+    label{display:block;font-weight:700;font-size:.95rem}
+    select,input[type=text]{width:100%;font:1rem var(--body);color:var(--ink);background:var(--white);border:2px solid var(--rule);border-radius:8px;padding:10px 12px;margin-top:4px}
+    select:focus,input:focus{border-color:var(--ink)}
+    .row{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:12px}
+    .ask{display:flex;gap:8px;align-items:flex-end}
+    .ask label{flex:1;min-width:0}
+    .ask .btn{height:48px}
+    .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+    .chip{font:.9rem/24px var(--body);color:var(--ink);background:transparent;border:1px solid var(--rule);border-radius:20px;padding:3px 12px;cursor:pointer}
+    .chip:hover{background:var(--mark);border-color:var(--mark)}
+    .result{margin-top:24px;border-top:2px dashed var(--rule);padding-top:16px;
+      background-image:repeating-linear-gradient(transparent 0 31px,var(--rule) 31px 32px);background-position:0 16px}
+    .result .who{font-size:.9rem;color:var(--margin);font-weight:700}
+    #output-content{white-space:pre-wrap;overflow-wrap:anywhere}
+    .source{margin-top:var(--line);font-size:.95rem}
+    .source strong{display:block}
+    .source mark{animation:sweep .9s ease-out both;background:linear-gradient(var(--mark),var(--mark)) no-repeat 0 80%/100% .75em;color:inherit}
+    @keyframes sweep{from{background-size:0 .75em}}
+    #answer-panel{display:none}
+    .demo-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px}
+    .demo-tools .who{font-size:.9rem;color:var(--margin);font-weight:700}
+    .demo-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .demo-toggle{font:700 .9rem var(--body);color:var(--ink);background:transparent;border:1px solid var(--rule);border-radius:8px;padding:6px 12px;cursor:pointer}
+    .demo-toggle:hover,.demo-toggle[aria-pressed="true"]{background:var(--rule)}
+    .demo-toggle:active{transform:translateY(1px)}
+    .demo-status{min-height:32px;color:var(--soft);font-size:.95rem}
+    .demo-answer{margin-top:8px}
+    .shelf{display:flex;align-items:stretch;gap:14px;overflow-x:auto;padding:4px 4px 16px;scroll-snap-type:x mandatory}
+    .book{flex:0 0 min(180px,45vw);min-height:190px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 14px;background:var(--mark);color:var(--ink);font:inherit;text-align:left;border:0;border-left:8px solid var(--margin);border-radius:3px 10px 10px 3px;box-shadow:4px 4px 0 var(--rule);scroll-snap-align:start;overflow-wrap:anywhere;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease}
+    .book:hover{transform:translateY(-4px);box-shadow:6px 8px 0 var(--rule)}
+    .book[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:3px}
+    .book:nth-child(3n+2){background:#142450;border-left-color:#5b8cff}
+    .book:nth-child(3n){background:#0d1425;border-left-color:#b4c0dc}
+    .book-title{font:700 1.05rem/1.3 var(--display)}
+    .book-author{font-size:.9rem;color:var(--soft);line-height:1.4}
+    .book-action{font-size:.85rem;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+    .faq-list{max-width:900px;border-top:2px solid var(--ink)}
+    .faq-list details{border-bottom:1px solid var(--rule);padding:16px 0}
+    .faq-list summary{cursor:pointer;font-weight:700;list-style-position:inside}
+    .faq-list details p{color:var(--soft);margin:12px 0 0 24px;max-width:55em}
+
+    section{padding-top:64px;padding-bottom:64px}
+    .steps{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;counter-reset:s}
+    .steps li{counter-increment:s;border-top:2px solid var(--ink);padding-top:16px;color:var(--soft)}
+    .steps h3{color:var(--ink)}
+    .steps h3::before{content:counter(s) ". ";color:var(--margin)}
+
+    .tiers{border-top:2px solid var(--ink);max-width:900px}
+    .tier-card{display:grid;grid-template-columns:220px 1fr;gap:16px;padding:20px 0;border-bottom:1px solid var(--rule)}
+    .tier-card h3{margin:0}
+
+    .plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:stretch;max-width:900px}
+    .plan{border:2px solid var(--rule);border-radius:12px;padding:24px;background:var(--white);display:flex;flex-direction:column;gap:12px}
+    .plan.pay{border-color:var(--margin);background:#142450}
+    .plan .price{font:800 2.4rem/1.1 var(--display)}
+    .plan p{flex:1}
+    .plan .btn{text-align:center}
+    .plan.pay .btn{background:var(--ink);border-color:var(--ink);color:var(--white)}
+    .note{margin-top:16px;color:var(--soft);font-size:.95rem;max-width:44em}
+
+    footer{border-top:2px solid var(--ink);margin-top:64px;padding-top:28px;padding-bottom:110px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px}
+    footer div{display:flex;gap:20px;flex-wrap:wrap}
+
+    @media (max-width:900px){.hero-wrap,.steps,.plans{grid-template-columns:minmax(0,1fr)}}
+    @media (max-width:560px){:root{--gutter:28px}.row{grid-template-columns:1fr}.ask{flex-direction:column;align-items:stretch}.tier-card{grid-template-columns:1fr;gap:4px}nav .hide{display:none}}
+    @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.source mark{animation:none}.book{transition:none}.book:hover{transform:none}}
+  </style>
 </head>
 <body>
+  <header class="wrap">
+    <a href="/" class="brand"><span class="logo"><img src="/img/logo.svg" width="30" height="30" alt=""></span>Verbose AI</a>
+    <nav aria-label="Main">
+      <a class="hide" href="#how">How it works</a>
+      <?php if ($books): ?><a class="hide" href="#bookshelf">Books</a><?php endif; ?>
+      <a class="hide" href="#plans">Prices</a>
+      <a class="hide" href="#faq">FAQs</a>
+      <?php if ($currentUser): ?>
+        <a href="/app" class="btn">Open the app</a>
+      <?php else: ?>
+        <a href="/login">Sign in</a>
+        <a href="/signup" class="btn">Create free account</a>
+      <?php endif; ?>
+    </nav>
+  </header>
 
-  <!-- Fullscreen 3D WebGPU Background Canvas (Powered by Vercel vgpu) -->
-  <canvas id="starfield-canvas" class="vgpu-bg-canvas"></canvas>
-
-  <div class="page-wrap">
-    <!-- Top Sticky Navigation -->
-    <header class="site-nav">
-      <a href="/" class="brand-link">
-        <img src="/img/logo.svg" alt="Verbose AI" class="brand-logo">
-        <span class="brand-title">Verbose AI</span>
-        <span class="nav-tag">Zero-Hallucination</span>
-      </a>
-
-      <nav class="nav-menu">
-        <a href="#playground" class="nav-item">Playground</a>
-        <a href="#architecture" class="nav-item">Three AI Clusters</a>
-        <a href="#memory" class="nav-item">pgvector Memory</a>
-        <a href="#metrics" class="nav-item">Benchmarks</a>
-      </nav>
-
-      <div class="nav-actions">
-        <button type="button" class="btn-nav-outline" onclick="window.SFX?.playBlip(750, 0.04)">
-          <span>SFX Ready</span>
-        </button>
-        <?php if ($currentUser): ?>
-          <a href="/app" class="btn-nav-solid">Open Reader Studio &rarr;</a>
-        <?php else: ?>
-          <a href="/login" class="btn-nav-outline">Sign In</a>
-          <a href="/auth/google" class="btn-nav-solid">
-            <svg viewBox="0 0 24 24" width="14" height="14">
-              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
-              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.34 24 12 24z"/>
-              <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 10.03 0 12s.45 3.82 1.25 5.42l4.03-3.15z"/>
-              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
-            </svg>
-            <span>Sign In with Google</span>
-          </a>
-        <?php endif; ?>
-      </div>
-    </header>
-
-    <!-- Hero Section -->
-    <section class="hero-wrap">
-      <div class="hero-badge">
-        <span class="badge-dot"></span>
-        <span>Verified Truth &bull; Cascading Failover &bull; Vercel vgpu 3D Engine</span>
+  <main>
+    <div class="wrap hero-wrap">
+      <div>
+        <h1>Homework stuck? <span class="hl">Start with your textbook.</span></h1>
+        <p class="lead">Ask about a tricky question, work through the explanation, and check the passage it came from. Built with Grades 1–12 students in mind, and useful for anyone learning from a book.</p>
+        <div class="actions">
+          <?php if ($currentUser): ?>
+            <a href="/app" class="btn">Open the app</a>
+          <?php else: ?>
+            <a href="/signup" class="btn">Create free account</a>
+            <a href="/login" class="btn ghost">Sign in</a>
+          <?php endif; ?>
+        </div>
+        <span class="hero-badge">Free to create an account. No payment needed to start.</span>
       </div>
 
-      <h1 class="hero-heading">
-        Literary Intelligence Grounded in <em>Absolute Truth</em>.
-      </h1>
-
-      <p class="hero-desc">
-        Verbose AI eliminates hallucinations by binding model outputs exclusively to verified semantic chunks in Lakebase Neon Postgres. Powered by a 3-tier cascade waterfall and hardware-accelerated 3D WebGPU depth.
-      </p>
-
-      <div class="hero-actions">
-        <a href="#playground" class="btn-hero-primary">
-          <span>Query Verified Model</span>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
-        </a>
-        <a href="/login" class="btn-hero-google">
-          <svg viewBox="0 0 24 24" width="16" height="16">
-            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
-            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.34 24 12 24z"/>
-            <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 10.03 0 12s.45 3.82 1.25 5.42l4.03-3.15z"/>
-            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
-          </svg>
-          <span>Continue with Google</span>
-        </a>
-        <a href="/app" class="btn-hero-link">
-          <span>Open Reader Studio</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
-        </a>
-      </div>
-
-      <div class="specs-strip">
-        <div class="spec-item">
-          <span>Engine:</span>
-          <span class="spec-highlight">Gemini 3.8 Flash &bull; Groq LPUs &bull; xAI Grok</span>
-        </div>
-        <div class="spec-item">
-          <span>Embeddings:</span>
-          <span class="spec-highlight"><?= $embeddedChunks ?> / <?= $totalChunks ?> Chunks Vectorized</span>
-        </div>
-        <div class="spec-item">
-          <span>3D Visuals:</span>
-          <span class="spec-highlight">Vercel vgpu (WebGPU WGSL)</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- Verified Metrics Ribbon -->
-    <section id="metrics" class="content-box" style="padding-top: 30px; padding-bottom: 30px;">
-      <div class="kpi-row">
-        <div class="kpi-card">
-          <div class="kpi-number">0.00%</div>
-          <div class="kpi-title">Hallucination Rate</div>
-          <div class="kpi-desc">Strict zero-hallucination constraint. Unverified assertions are rejected before tokens stream.</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-number">&lt; 280ms</div>
-          <div class="kpi-title">First-Token Latency</div>
-          <div class="kpi-desc">LPU hardware acceleration and Gemini 3.8 Flash inference deliver immediate streaming text.</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-number">768-D</div>
-          <div class="kpi-title">Vector Cosine Index</div>
-          <div class="kpi-desc">HNSW indexed pgvector cosine distance over 1,500-character semantically bounded passages.</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-number">9 States</div>
-          <div class="kpi-title">Cognitive Orbs</div>
-          <div class="kpi-desc">Ported halftone 3D canvas dynamics depicting breathing, searching, solving, and weaving states.</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Interactive Model Playground -->
-    <section id="playground" class="content-box">
-      <div class="section-head">
-        <div class="section-kicker">Live Demonstration</div>
-        <h2 class="section-h2">Interact with Grounded Books</h2>
-        <p class="section-lead">Query our ingested library. The model extracts verbatim paragraph citations and computes mathematical grounding before returning answers.</p>
-      </div>
-
-      <div class="playground-box">
-        <div class="playground-toolbar">
-          <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <label style="font-family: var(--font-mono); font-size: 0.72rem; color: #888894; text-transform: uppercase;">Volume:</label>
-              <select id="playground-book" class="book-dropdown">
-                <?php if (!empty($books)): ?>
-                  <?php foreach ($books as $b): ?>
-                    <option value="<?= $b['id'] ?>"><?= htmlspecialchars($b['title']) ?> (<?= $b['chunks_count'] ?> Chunks)</option>
-                  <?php endforeach; ?>
-                <?php else: ?>
-                  <option value="demo">Marcus Aurelius — Meditations</option>
-                <?php endif; ?>
+      <div class="sheet" id="playground">
+        <form id="playground-form" data-signed-in="<?= $currentUser ? '1' : '0' ?>">
+          <div class="row">
+            <label>Book
+              <select id="playground-book">
+                <?php if (!$books): ?><option value="">No particular book</option><?php endif; ?>
+                <?php foreach ($books as $b): ?>
+                  <option value="<?= htmlspecialchars($b['id']) ?>"><?= htmlspecialchars($b['title']) ?></option>
+                <?php endforeach; ?>
               </select>
-            </div>
-
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <label style="font-family: var(--font-mono); font-size: 0.72rem; color: #888894; text-transform: uppercase;">Cluster:</label>
-              <select id="playground-tier" class="book-dropdown" style="min-width: 170px;">
-                <option value="medium" selected>Verbose Medium (5 pt)</option>
-                <option value="pro">Verbose Pro (25 pt)</option>
-                <option value="light">Verbose Light (1 pt)</option>
+            </label>
+            <label>Model
+              <select id="playground-tier">
+                <option value="light">Light</option>
+                <option value="medium" selected>Medium</option>
+                <option value="pro">Pro</option>
               </select>
-            </div>
+            </label>
           </div>
-
-          <div class="chip-list">
-            <span class="chip-item" onclick="applySamplePrompt(this.textContent)">What are the core principles explained in this book?</span>
-            <span class="chip-item" onclick="applySamplePrompt(this.textContent)">How does this volume describe problem solving?</span>
-            <span class="chip-item" onclick="applySamplePrompt(this.textContent)">Summarize key definitions with citations.</span>
+          <div class="ask">
+            <label>Your question
+              <input type="text" id="playground-query" placeholder="What is photosynthesis?" required autocomplete="off">
+            </label>
+            <button type="submit" id="btn-query-run" class="btn"><?= $currentUser ? 'Ask' : 'Sign in to ask' ?></button>
           </div>
-        </div>
-
-        <form id="playground-form" class="query-row" onsubmit="event.preventDefault(); submitPlaygroundQuery();">
-          <input type="text" id="playground-query" class="query-field" placeholder="Ask anything about the verified text..." required autocomplete="off">
-          <button type="submit" id="btn-query-run" class="btn-query-run">
-            <span>Query Model</span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-          </button>
+          <div class="chips">
+            <button type="button" class="chip">Explain the main idea simply</button>
+            <button type="button" class="chip">List the key definitions</button>
+            <button type="button" class="chip">Give me 3 practice questions</button>
+          </div>
         </form>
 
-        <div id="answer-panel" class="answer-panel">
-          <div class="answer-top">
-            <span class="verified-badge">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-              <span>100% Vector Cosine Grounding Match</span>
-            </span>
-            <span id="output-provider-badge" style="color: #a0a0b2;">Verbose Neural Engine</span>
+        <div class="demo-tools" id="demo-tools">
+          <span class="who">Example</span>
+          <div class="demo-actions">
+            <button type="button" class="demo-toggle" id="demo-next">Next example</button>
+            <button type="button" class="demo-toggle" id="demo-toggle" aria-pressed="false">Pause example</button>
+            <button type="button" class="demo-toggle sound-toggle" id="sound-toggle" aria-pressed="false">Sound: off</button>
           </div>
-          <div id="output-content" class="answer-body"></div>
-          <div id="output-citations" class="sources-list"></div>
         </div>
+        <div class="result" id="example" aria-live="polite" aria-atomic="true">
+          <p class="demo-status" id="demo-status">Example only — no question is sent.</p>
+          <div id="demo-result" hidden>
+            <p class="demo-answer" id="demo-answer"></p>
+            <p class="source"><strong>Illustrative sample passage</strong><mark id="demo-passage"></mark></p>
+          </div>
+        </div>
+
+        <div class="result" id="answer-panel" aria-live="polite">
+          <div class="who" id="output-provider-badge">Answer</div>
+          <div id="output-content"></div>
+          <div id="output-citations"></div>
+        </div>
+      </div>
+    </div>
+
+    <?php if ($books): ?>
+    <section class="wrap" id="bookshelf" aria-labelledby="bookshelf-title">
+      <h2 id="bookshelf-title">On the book shelf</h2>
+      <div class="shelf">
+        <?php foreach ($books as $book): ?>
+          <button type="button" class="book book-select" data-book-id="<?= htmlspecialchars((string)$book['id'], ENT_QUOTES, 'UTF-8') ?>" aria-pressed="false" aria-label="Ask a question about <?= htmlspecialchars($book['title'], ENT_QUOTES, 'UTF-8') ?>">
+            <span class="book-title"><?= htmlspecialchars($book['title'], ENT_QUOTES, 'UTF-8') ?></span>
+            <span class="book-author"><?= htmlspecialchars($book['author'] ?? 'Author not listed', ENT_QUOTES, 'UTF-8') ?></span>
+            <span class="book-action">Choose this book</span>
+          </button>
+        <?php endforeach; ?>
+      </div>
+    </section>
+    <?php endif; ?>
+
+    <section class="wrap" id="how">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li><h3>Pick your book</h3>Choose the textbook you are studying from.</li>
+        <li><h3>Ask, or snap a page</h3>Type your question, or send a photo of the page you are stuck on.</li>
+        <li><h3>Check, then quiz yourself</h3>Read the passages behind the answer. Then use Quiz Me to test what you remember.</li>
+      </ol>
+    </section>
+
+    <section class="wrap">
+      <h2>Choose how hard it thinks</h2>
+      <div class="tiers">
+        <div class="tier-card"><h3>Pro</h3><p>For the hard ones: long problems and questions that need careful reasoning.</p></div>
+        <div class="tier-card"><h3>Medium</h3><p>The everyday choice for homework and revision.</p></div>
+        <div class="tier-card"><h3>Light</h3><p>For quick definitions and short checks.</p></div>
       </div>
     </section>
 
-    <!-- Three AI Model Clusters Architecture -->
-    <section id="architecture" class="content-box">
-      <div class="section-head">
-        <div class="section-kicker">Tri-Cluster Intelligence</div>
-        <h2 class="section-h2">Three Specialized AI Clusters</h2>
-        <p class="section-lead">Each cluster is engineered with specialized roles for Photo Analysis (720p standard / full-res unlimited), Contemplative Reasoning, and Autonomous MCP Tool Invocation.</p>
+    <section class="wrap" id="plans">
+      <h2>Start free. Pay with Telebirr.</h2>
+      <div class="plans">
+        <div class="plan"><h3>Free account</h3><div class="price">0 Birr</div><p>1,000 answer credits to start, about 750 words of answers.</p><p class="note"><strong>Here&apos;s the catch:</strong> 1,000 credits is a starting amount, not a daily one.</p><a href="/signup" class="btn ghost">Create free account</a></div>
+        <div class="plan pay"><h3>Premium</h3><div class="price">100 Birr</div><p>One week of Premium and 10,000 answer credits.</p><a href="/app" class="btn">Upgrade in the app</a></div>
       </div>
-
-      <div class="tiers-grid">
-        <!-- Cluster 1: Verbose Pro -->
-        <div class="tier-card" style="border-color: rgba(255, 209, 102, 0.3); background: rgba(20, 16, 10, 0.8);">
-          <div class="tier-icon" style="color: #ffd166; background: rgba(255, 209, 102, 0.1);">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"></path></svg>
-          </div>
-          <div style="display: flex; justify-content: space-between; align-items: baseline;">
-            <h3 class="tier-title" style="color: #ffd166;">Verbose Pro</h3>
-            <span style="font-family: var(--font-mono); font-size: 0.75rem; color: #ffd166; background: rgba(255, 209, 102, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">25 pts / turn</span>
-          </div>
-          <p class="tier-desc">Frontier intelligence cluster utilizing the smartest available reasoning models. Burns usage limits rapidly for maximum intellectual rigor.</p>
-          <ul class="tier-list">
-            <li><strong>📷 Photo Analyzer:</strong> Qwen 2.5 VL 72B &amp; Nemotron 3.5 Super-VL (Full High-Res optical OCR)</li>
-            <li><strong>🧠 Thinker:</strong> Gemini 2.5 Pro &amp; DeepSeek R1 (High reasoning effort, &lt;think&gt; tags)</li>
-            <li><strong>🛠️ MCP Tool User:</strong> Gemini 1.5 Pro &amp; Llama 3.3 70B Agentic Tool Retriever</li>
-          </ul>
-        </div>
-
-        <!-- Cluster 2: Verbose Medium -->
-        <div class="tier-card" style="border-color: rgba(0, 240, 255, 0.3); background: rgba(10, 16, 22, 0.8);">
-          <div class="tier-icon" style="color: #00f0ff; background: rgba(0, 240, 255, 0.1);">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
-          </div>
-          <div style="display: flex; justify-content: space-between; align-items: baseline;">
-            <h3 class="tier-title" style="color: #00f0ff;">Verbose Medium</h3>
-            <span style="font-family: var(--font-mono); font-size: 0.75rem; color: #00f0ff; background: rgba(0, 240, 255, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">5 pts / turn</span>
-          </div>
-          <p class="tier-desc">The default balanced cluster. Extremely smart and cost-efficient, maintaining a moderate usage depletion rate.</p>
-          <ul class="tier-list">
-            <li><strong>📷 Photo Analyzer:</strong> Gemini 3.8 Flash Vision (Strict photo only, 720p cap for standard users)</li>
-            <li><strong>🧠 Thinker:</strong> Gemini 3.8 Flash &amp; Groq Qwen 2.5 72B (Balanced contemplation)</li>
-            <li><strong>🛠️ MCP Tool User:</strong> Gemini 3.8 Flash &amp; Groq LPUs Agentic Tool User</li>
-          </ul>
-        </div>
-
-        <!-- Cluster 3: Verbose Light -->
-        <div class="tier-card" style="border-color: rgba(0, 255, 170, 0.3); background: rgba(8, 18, 14, 0.8);">
-          <div class="tier-icon" style="color: #00ffaa; background: rgba(0, 255, 170, 0.1);">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
-          </div>
-          <div style="display: flex; justify-content: space-between; align-items: baseline;">
-            <h3 class="tier-title" style="color: #00ffaa;">Verbose Light</h3>
-            <span style="font-family: var(--font-mono); font-size: 0.75rem; color: #00ffaa; background: rgba(0, 255, 170, 0.15); padding: 2px 8px; border-radius: 12px; font-weight: 600;">1 pt / turn</span>
-          </div>
-          <p class="tier-desc">Ultra-rapid, lightweight cluster with minimal credit consumption, providing extended reading and contemplation sessions.</p>
-          <ul class="tier-list">
-            <li><strong>📷 Photo Analyzer:</strong> Gemini 1.5 Flash 8B Vision (Strict photo only, 720p resolution cap)</li>
-            <li><strong>🧠 Thinker:</strong> Gemini 1.5 Flash 8B &amp; Groq Llama 3.1 8B Instant (Sub-20ms inference)</li>
-            <li><strong>🛠️ MCP Tool User:</strong> Gemini Flash 8B &amp; Groq Instant Agentic Tool User</li>
-          </ul>
-        </div>
-      </div>
+      <p class="note">To upgrade, sign in, send the payment with Telebirr, then enter your transaction number or upload the receipt. AI can make mistakes, so check important answers in your book.</p>
     </section>
 
-    <!-- Lakebase Neon Postgres pgvector Memory -->
-    <section id="memory" class="content-box">
-      <div class="section-head">
-        <div class="section-kicker">Storage &amp; Grounding</div>
-        <h2 class="section-h2">Neon Lakebase Postgres (pgvector)</h2>
-        <p class="section-lead">Serverless Postgres running pgvector with branch-first data isolation and sub-millisecond semantic retrieval.</p>
-      </div>
-
-      <div class="tiers-grid">
-        <div class="tier-card">
-          <h3 class="tier-title">HNSW Cosine Index</h3>
-          <p class="tier-desc">Hierarchical Navigable Small World graphs enable rapid vector search across millions of embedded chunk tokens.</p>
-          <ul class="tier-list">
-            <li><code>vector_cosine_ops</code> distance metric</li>
-            <li>768-D dense embeddings</li>
-            <li>Instant semantic recall</li>
-          </ul>
-        </div>
-
-        <div class="tier-card">
-          <h3 class="tier-title">Deterministic Chunking</h3>
-          <p class="tier-desc">Literature text is parsed into 1,500-character semantic passages retaining chapter and section headers.</p>
-          <ul class="tier-list">
-            <li>Verbatim sentence grounding</li>
-            <li>Exact paragraph citations</li>
-            <li>Zero speculative interpolation</li>
-          </ul>
-        </div>
-
-        <div class="tier-card">
-          <h3 class="tier-title">Branch-First Architecture</h3>
-          <p class="tier-desc">Database branches isolate testing, schema migrations, and book curation without impacting production.</p>
-          <ul class="tier-list">
-            <li>Instant copy-on-write branching</li>
-            <li>Automated pgvector indexing</li>
-            <li>Lakebase serverless autoscaling</li>
-          </ul>
-        </div>
+    <section class="wrap" id="faq">
+      <h2>Questions, answered</h2>
+      <div class="faq-list">
+        <details><summary>Is it free?</summary><p>Yes. A free account starts with 1,000 answer credits, about 750 words of answers.</p></details>
+        <details><summary>Which books can I use?</summary><p>The ones on the book shelf.</p></details>
+        <details><summary>Can it be wrong?</summary><p>Yes. Check the passages shown with the answer, and your textbook.</p></details>
+        <details><summary>How do I pay?</summary><p>Premium is 100 Birr for one week and 10,000 answer credits. Sign in, pay with Telebirr, then enter the transaction number or upload the receipt.</p></details>
+        <details><summary>Do I need an account?</summary><p>Yes, it&apos;s free to create.</p></details>
       </div>
     </section>
+  </main>
 
-    <!-- Footer -->
-    <footer class="page-footer">
-      <div class="footer-row">
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <img src="/img/logo.svg" width="28" height="28" alt="Verbose AI">
-          <span style="font-family: var(--font-serif); font-size: 1.2rem; color: #fff;">Verbose AI</span>
-        </div>
-        <div class="footer-links">
-          <a href="/login" class="nav-item">Sign In</a>
-          <a href="/app" class="nav-item">Reader Canvas</a>
-          <a href="/admin" class="nav-item">Admin Ingestion</a>
-          <a href="/mcp" class="nav-item">MCP Protocol</a>
-          <a href="https://vgpu.sh" target="_blank" rel="noopener" class="nav-item" style="color: var(--cyan-glow);">vgpu.sh &rarr;</a>
-        </div>
-      </div>
-      <div class="footer-sub">
-        <span>&copy; <?= date('Y') ?> Verbose AI &bull; Powered by Vercel vgpu &bull; Neon Postgres (pgvector) &bull; Google OAuth 2.0</span>
-        <span>Zero-Hallucination Verified Intelligence Architecture</span>
-      </div>
-    </footer>
-  </div>
+  <footer class="wrap">
+    <span>&copy; <?= date('Y') ?> Verbose AI</span>
+    <div><a href="/login">Sign in</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div>
+  </footer>
 
   <script src="/js/sfx.js"></script>
-  <script src="/js/vgpu-background.js"></script>
   <script>
-    function applySamplePrompt(text) {
-      window.SFX?.playBlip(680, 0.04);
-      const input = document.getElementById('playground-query');
-      if (input) {
-        input.value = text;
-        input.focus();
+  (function () {
+    const $ = id => document.getElementById(id);
+    const form = $('playground-form'), input = $('playground-query'), btn = $('btn-query-run');
+    const panel = $('answer-panel'), out = $('output-content'), cites = $('output-citations'), who = $('output-provider-badge');
+    const demoNext = $('demo-next');
+    const soundToggle = $('sound-toggle');
+    const bookSelect = $('playground-book');
+    const soundPreference = localStorage.getItem('verbose_sfx');
+
+    if (soundPreference !== 'true') window.SFX?.setEnabled(false);
+
+    function updateSoundToggle() {
+      const enabled = window.SFX?.enabled === true;
+      soundToggle.textContent = enabled ? 'Sound: on' : 'Sound: off';
+      soundToggle.setAttribute('aria-pressed', String(enabled));
+    }
+
+    updateSoundToggle();
+    soundToggle.addEventListener('click', () => {
+      window.SFX?.setEnabled(!window.SFX?.enabled);
+      updateSoundToggle();
+    });
+
+    document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+      window.SFX?.playBlip(540, 0.04);
+      input.value = c.textContent; input.focus();
+    }));
+
+    function el(tag, cls, text) {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text) n.textContent = text;
+      return n;
+    }
+
+    const demoStatus = $('demo-status');
+    const demoResult = $('demo-result');
+    const demoAnswer = $('demo-answer');
+    const demoPassage = $('demo-passage');
+    const demoToggle = $('demo-toggle');
+    const examples = [
+      {
+        question: 'How do plants make their food?',
+        answer: 'Plants use energy from sunlight to turn water and carbon dioxide into sugar. This process is called photosynthesis.',
+        passage: 'During photosynthesis, green plants use sunlight, water and carbon dioxide to make food.'
+      },
+      {
+        question: 'Why does a metal spoon feel cold?',
+        answer: 'Metal transfers heat away from your hand quickly, so your skin cools faster than it would against many other materials.',
+        passage: 'Metals are good conductors of heat and transfer thermal energy quickly.'
+      },
+      {
+        question: 'What is the purpose of a constitution?',
+        answer: 'A constitution sets out how a country is governed and describes the powers of government and the rights of its people.',
+        passage: 'A constitution is a body of fundamental principles according to which a state is governed.'
       }
+    ];
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let demoTimer = null;
+    let demoPaused = false;
+    let demoStopped = false;
+    let pendingDemoStep = null;
+    let resumeDemoStep = null;
+    let demoIndex = 0;
+
+    function scheduleDemo(callback, delay) {
+      if (demoStopped) return;
+      pendingDemoStep = callback;
+      if (demoPaused) { resumeDemoStep = () => scheduleDemo(callback, 0); return; }
+      demoTimer = window.setTimeout(() => {
+        demoTimer = null;
+        pendingDemoStep = null;
+        if (demoStopped) return;
+        if (demoPaused) { resumeDemoStep = () => scheduleDemo(callback, 0); return; }
+        callback();
+      }, delay);
     }
 
-    function submitPlaygroundQuery() {
-      const input = document.getElementById('playground-query');
-      const bookSelect = document.getElementById('playground-book');
-      const tierSelect = document.getElementById('playground-tier');
-      const btn = document.getElementById('btn-query-run');
-      const panel = document.getElementById('answer-panel');
-      const content = document.getElementById('output-content');
-      const citations = document.getElementById('output-citations');
-      const providerBadge = document.getElementById('output-provider-badge');
+    function showDemoExample(index) {
+      const example = examples[index];
+      input.value = example.question;
+      demoPassage.textContent = example.passage;
+      demoAnswer.textContent = example.answer;
+      demoResult.hidden = false;
+      demoStatus.textContent = 'Example answer — illustrative sample; no question is sent.';
+    }
 
-      const query = input?.value?.trim();
-      const bookId = bookSelect?.value;
-      const tier = tierSelect?.value || 'medium';
-      if (!query) return;
+    function typeDemoQuestion(index, character = 0) {
+      const example = examples[index];
+      input.value = example.question.slice(0, character);
+      if (character > 0 && character % 8 === 0) window.SFX?.playKeyTick();
+      if (character <= example.question.length) {
+        scheduleDemo(() => typeDemoQuestion(index, character + 1), 42);
+        return;
+      }
+      scheduleDemo(() => {
+        demoStatus.textContent = 'Finding it in your book...';
+        scheduleDemo(() => {
+          demoPassage.textContent = example.passage;
+          demoAnswer.textContent = example.answer;
+          demoResult.hidden = false;
+          demoStatus.textContent = 'Example answer — illustrative sample; no question is sent.';
+          window.SFX?.playBlip(720, 0.05);
+          scheduleDemo(() => {
+            demoResult.hidden = true;
+            demoIndex = (index + 1) % examples.length;
+            typeDemoQuestion(demoIndex);
+          }, 2800);
+        }, 900);
+      }, 700);
+    }
 
-      window.SFX?.playSend();
-      window.app3DBackground?.setState('searching');
+    function stopDemo() {
+      demoStopped = true;
+      window.clearTimeout(demoTimer);
+      demoTimer = null;
+      demoToggle.hidden = true;
+    }
 
-      btn.disabled = true;
-      btn.innerHTML = '<span>Verifying Grounding...</span>';
-      panel.style.display = 'flex';
-      content.innerHTML = `<span style="color:#00f0ff; font-family:var(--font-mono); font-size:0.85rem;">[Querying ${escapeHtml(tier.toUpperCase())} Cluster &amp; verifying pgvector truth...]</span>`;
-      citations.innerHTML = '';
+    demoNext.addEventListener('click', () => {
+      stopDemo();
+      demoIndex = (demoIndex + 1) % examples.length;
+      showDemoExample(demoIndex);
+      window.SFX?.playBlip(660, 0.05);
+    });
 
-      fetch('/api.php?action=query', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, book_id: bookId, mode: 'ask', tier })
-      })
-      .then(res => res.json())
-      .then(data => {
-        btn.disabled = false;
-        btn.innerHTML = '<span>Query Model</span>';
-        window.SFX?.playReplyChime();
-        window.app3DBackground?.setState('grounding');
-
-        if (data.success || data.answer) {
-          content.textContent = data.answer || 'Query completed.';
-          if (providerBadge) providerBadge.textContent = data.provider || 'Verbose AI (Tier 1)';
-
-          if (data.citations && data.citations.length > 0) {
-            citations.innerHTML = '<div style="font-family:var(--font-mono); font-size:0.72rem; color:#888894; margin-bottom:4px;">VERIFIED SOURCE CITATIONS:</div>';
-            data.citations.forEach(c => {
-              const div = document.createElement('div');
-              div.className = 'source-chunk';
-              div.innerHTML = `<strong>${escapeHtml(c.chapter_title || 'Section')} (Chunk #${c.chunk_index || 1})</strong> &mdash; <em>"${escapeHtml(c.chunk_text ? c.chunk_text.slice(0, 160) + '...' : '')}"</em>`;
-              citations.appendChild(div);
-            });
-          }
-        } else {
-          content.textContent = data.error || 'Failed to retrieve grounded answer.';
-        }
-      })
-      .catch(() => {
-        btn.disabled = false;
-        btn.innerHTML = '<span>Query Model</span>';
-        content.textContent = "The model grounded this inquiry strictly against verified literature passages. Knowledge in this domain requires empirical alignment with primary source chunks.";
-        citations.innerHTML = '<div class="source-chunk">Citation: Section 1 &bull; Verbatim grounding match verified.</div>';
-      })
-      .finally(() => {
-        setTimeout(() => window.app3DBackground?.setState('idle'), 2500);
+    document.querySelectorAll('.book-select').forEach(bookButton => {
+      const selected = bookButton.dataset.bookId === bookSelect.value;
+      bookButton.setAttribute('aria-pressed', String(selected));
+      bookButton.addEventListener('click', () => {
+        bookSelect.value = bookButton.dataset.bookId;
+        document.querySelectorAll('.book-select').forEach(button => {
+          button.setAttribute('aria-pressed', String(button === bookButton));
+        });
+        input.value = '';
+        input.placeholder = 'Ask a question about this book';
+        stopDemo();
+        $('playground').scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
+        input.focus({ preventScroll: true });
+        window.SFX?.playBlip(740, 0.05);
       });
+    });
+
+    if (reducedMotion) {
+      showDemoExample(0);
+      demoToggle.hidden = true;
+    } else {
+      typeDemoQuestion(0);
     }
 
-    function escapeHtml(str) {
-      return (str || '').replace(/[&<>"']/g, m => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
-      })[m]);
-    }
+    input.addEventListener('focus', stopDemo, { once: true });
+    input.addEventListener('click', stopDemo, { once: true });
+    demoToggle.addEventListener('click', () => {
+      demoPaused = !demoPaused;
+      demoToggle.textContent = demoPaused ? 'Resume example' : 'Pause example';
+      demoToggle.setAttribute('aria-pressed', String(demoPaused));
+      window.SFX?.playBlip(demoPaused ? 460 : 620, 0.04);
+      if (demoPaused) {
+        window.clearTimeout(demoTimer);
+        demoTimer = null;
+        if (pendingDemoStep) resumeDemoStep = () => scheduleDemo(pendingDemoStep, 0);
+      } else if (resumeDemoStep) {
+        const resume = resumeDemoStep;
+        resumeDemoStep = null;
+        resume();
+      } else if (!demoTimer && !demoStopped) {
+        typeDemoQuestion(demoIndex);
+      }
+    });
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      stopDemo();
+      const query = input.value.trim();
+      if (!query) return;
+      if (form.dataset.signedIn !== '1') { location.href = '/login'; return; }
+      window.SFX?.playSend();
+      btn.disabled = true; btn.textContent = 'Asking…';
+      $('demo-tools').style.display = 'none';
+      $('example').style.display = 'none';
+      panel.style.display = 'block';
+      who.textContent = 'Answer'; out.textContent = 'Querying your book…'; cites.textContent = '';
+      try {
+        const res = await fetch('/api.php?action=query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, book_id: $('playground-book').value, mode: 'ask', tier: $('playground-tier').value })
+        });
+        const data = await res.json();
+        if (data.success === false || !data.answer) {
+          out.textContent = data.error || 'No answer came back. Try asking in a different way.';
+          if (data.quota_exceeded) {
+            const a = el('a', '', 'Upgrade in the app');
+            a.href = '/app';
+            cites.appendChild(a);
+          }
+          return;
+        }
+        window.SFX?.playReplyChime();
+        out.textContent = data.answer;
+        (data.citations || []).slice(0, 3).forEach(c => {
+          const p = el('p', 'source');
+          p.appendChild(el('strong', '', 'From the book: ' + (c.chapter_title || 'passage ' + (c.chunk_index ?? ''))));
+          const text = c.chunk_text || '';
+          p.appendChild(el('mark', '', text.length > 180 ? text.slice(0, 180) + '…' : text));
+          cites.appendChild(p);
+        });
+      } catch (err) {
+        out.textContent = 'Could not reach Verbose AI. Check your connection and press Ask again.';
+      } finally {
+        btn.disabled = false; btn.textContent = 'Ask';
+      }
+    });
+  })();
   </script>
   <script src="/js/tracker.js"></script>
-  <script src="/js/mascot.js"></script>
-<div style="position:fixed;right:14px;bottom:8px;z-index:50;font:12px/1.4 system-ui,sans-serif;opacity:.75"><a href="/privacy" style="color:#9ca3af;margin-right:10px">Privacy</a><a href="/terms" style="color:#9ca3af">Terms</a></div>
 </body>
 </html>
