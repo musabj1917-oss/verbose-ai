@@ -53,6 +53,12 @@ class MCPOAuthClient {
         $isComposio = (stripos($host, 'composio') !== false || stripos($urlLower, 'composio') !== false);
         $isGithub = (stripos($host, 'github.com') !== false || stripos($urlLower, 'github') !== false);
 
+        // A server that supports automatic client registration never needs the name-based presets below
+        $found = self::discoverMetadata($serverUrl);
+        if (!empty($found['registration_endpoint'])) {
+            $isGoogle = $isComposio = $isGithub = false;
+        }
+
         // Special handling for Google Gmail / Google Workspace MCP servers
         if ($isGoogle) {
             return [
@@ -126,11 +132,15 @@ class MCPOAuthClient {
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HEADER => true,
+            // MCP servers challenge on POST; many answer GET with 405 and no auth header
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verbose-ai","version":"1.0.0"}}}',
             CURLOPT_TIMEOUT => 8,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_SSL_VERIFYPEER => false,
             CURLOPT_HTTPHEADER => [
-                'Accept: application/json',
+                'Content-Type: application/json',
+                'Accept: application/json, text/event-stream',
                 'User-Agent: Verbose-AI-MCP-Client/1.0'
             ]
         ]);
@@ -241,6 +251,18 @@ class MCPOAuthClient {
             }
         }
 
+        // Protected resource metadata (RFC 9728), for servers that send no header
+        $path = rtrim($parsed['path'] ?? '', '/');
+        foreach (array_unique([$path, '']) as $suffix) {
+            $res = self::fetchJsonUrl($origin . '/.well-known/oauth-protected-resource' . $suffix);
+            if (!empty($res['authorization_servers'][0])) {
+                $as = self::fetchJsonUrl(rtrim($res['authorization_servers'][0], '/') . '/.well-known/oauth-authorization-server');
+                if (!empty($as['authorization_endpoint'])) {
+                    return $as;
+                }
+            }
+        }
+
         // 2. Try standard RFC 8414 discovery paths
         $discoveryPaths = [
             $origin . '/.well-known/oauth-authorization-server',
@@ -267,7 +289,8 @@ class MCPOAuthClient {
             'redirect_uris' => [$redirectUri],
             'response_types' => ['code'],
             'grant_types' => ['authorization_code', 'refresh_token'],
-            'token_endpoint_auth_method' => 'client_secret_post'
+            // Public client with PKCE; many MCP servers accept nothing else
+            'token_endpoint_auth_method' => 'none'
         ];
 
         $ch = curl_init($registrationEndpoint);
@@ -440,7 +463,7 @@ class MCPOAuthClient {
     public static function fetchRemoteTools(string $serverUrl, ?string $accessToken = null): array {
         $headers = [
             'Content-Type: application/json; charset=utf-8',
-            'Accept: application/json'
+            'Accept: application/json, text/event-stream'
         ];
         if (!empty($accessToken)) {
             $headers[] = 'Authorization: Bearer ' . $accessToken;
@@ -483,7 +506,7 @@ class MCPOAuthClient {
         $err = curl_error($ch);
         @curl_close($ch);
 
-        $json = !empty($raw) ? json_decode($raw, true) : null;
+        $json = self::decodeRpc($raw ?: '');
         $tools = $json['result']['tools'] ?? [];
         if (!empty($tools) && is_array($tools)) {
             return ['success' => true, 'tools' => $tools];
@@ -494,6 +517,21 @@ class MCPOAuthClient {
         }
 
         return ['success' => true, 'tools' => []];
+    }
+
+    /**
+     * Decode a JSON-RPC reply sent as plain JSON or as a server-sent event
+     */
+    public static function decodeRpc(string $raw): ?array {
+        $json = json_decode($raw, true);
+        if (is_array($json)) return $json;
+        if (preg_match_all('/^data:\s*(\{.*\})\s*$/m', $raw, $m)) {
+            foreach ($m[1] as $line) {
+                $d = json_decode($line, true);
+                if (isset($d['result']) || isset($d['error'])) return $d;
+            }
+        }
+        return null;
     }
 
     /**

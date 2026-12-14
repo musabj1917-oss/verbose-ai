@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/MCPOAuthClient.php';
 /**
  * Verbose AI - Model Context Protocol (MCP) Server Service
  * Exposes book ingestion, semantic pgvector search, chunk inspection,
@@ -1834,7 +1835,8 @@ class MCPService {
                         CURLOPT_TIMEOUT => 15,
                         CURLOPT_HTTPHEADER => [
                             'Authorization: Bearer ' . $token,
-                            'Content-Type: application/json; charset=utf-8'
+                            'Content-Type: application/json; charset=utf-8',
+                            'Accept: application/json, text/event-stream'
                         ],
                         CURLOPT_POSTFIELDS => json_encode($mcpCall),
                         CURLOPT_SSL_VERIFYPEER => false
@@ -1843,7 +1845,7 @@ class MCPService {
                     $mCode = curl_getinfo($chM, CURLINFO_HTTP_CODE);
                     @curl_close($chM);
 
-                    $mJson = !empty($mResp) ? json_decode($mResp, true) : null;
+                    $mJson = MCPOAuthClient::decodeRpc($mResp ?: '');
                     if ($mCode < 400 && !empty($mJson['result']) && empty($mJson['result']['isError'])) {
                         $remoteId = 'mcp-' . uniqid();
                         if (!empty($mJson['result']['content'][0]['text'])) {
@@ -2121,7 +2123,7 @@ class MCPService {
 
         $headers = [
             'Content-Type: application/json; charset=utf-8',
-            'Accept: application/json'
+            'Accept: application/json, text/event-stream'
         ];
         if (($authType === 'google_oauth' || $authType === 'oauth') && !empty($oauthToken)) {
             $headers[] = 'Authorization: Bearer ' . $oauthToken;
@@ -2190,7 +2192,7 @@ class MCPService {
         $latencyMs = round((microtime(true) - $start) * 1000);
         @curl_close($ch);
 
-        $jsonTools = json_decode($rawTools, true);
+        $jsonTools = MCPOAuthClient::decodeRpc($rawTools ?: '');
         $tools = [];
         if (isset($jsonTools['result']['tools']) && is_array($jsonTools['result']['tools'])) {
             $tools = $jsonTools['result']['tools'];
@@ -2211,7 +2213,7 @@ class MCPService {
     public function callExternalTool(string $url, ?string $apiKey, string $toolName, array $arguments = [], string $authType = 'none', ?string $oauthToken = null, ?string $oauthEmail = null): array {
         $headers = [
             'Content-Type: application/json; charset=utf-8',
-            'Accept: application/json'
+            'Accept: application/json, text/event-stream'
         ];
         if (($authType === 'google_oauth' || $authType === 'oauth') && !empty($oauthToken)) {
             $headers[] = 'Authorization: Bearer ' . $oauthToken;
@@ -2253,7 +2255,7 @@ class MCPService {
             throw new Exception("External MCP server returned HTTP {$httpCode}");
         }
 
-        $json = json_decode($raw, true);
+        $json = MCPOAuthClient::decodeRpc($raw ?: '');
         if (isset($json['error'])) {
             throw new Exception("MCP tool error: " . ($json['error']['message'] ?? json_encode($json['error'])));
         }

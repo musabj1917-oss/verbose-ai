@@ -369,7 +369,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const oauthRadio = document.querySelector('input[name="mcp_auth_type"][value="oauth"]');
           if (oauthRadio) { oauthRadio.checked = true; syncAuthModeUI(); }
 
-          if (probe.dcr_supported) {
+          if (probe.supports_dcr) {
             const dcrRadio = document.querySelector('input[name="mcp_oauth_mode"][value="dcr"]');
             if (dcrRadio) { dcrRadio.checked = true; syncOAuthModeUI(); }
             if (mcpUrlProbeBadge) {
